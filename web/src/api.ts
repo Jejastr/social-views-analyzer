@@ -1,0 +1,149 @@
+import type {
+  Account,
+  ApiErrorDetail,
+  AutoScanResponse,
+  DashboardSummary,
+  FallbackScanResponse,
+  Platform,
+  SnapshotRecord,
+  StoredVideoRecord,
+} from './types';
+
+export class ApiRequestError extends Error {
+  public readonly status: number;
+  public readonly code: string;
+  public readonly userMessageUk: string;
+  public readonly fallbackRecommended: boolean;
+  public readonly platform?: Platform;
+
+  public constructor(status: number, detail: ApiErrorDetail) {
+    super(detail.userMessageUk);
+    this.name = 'ApiRequestError';
+    this.status = status;
+    this.code = detail.code;
+    this.userMessageUk = detail.userMessageUk;
+    this.fallbackRecommended = detail.fallbackRecommended === true;
+    if (detail.platform !== undefined) {
+      this.platform = detail.platform;
+    }
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        Accept: 'application/json',
+        ...(init?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    throw new ApiRequestError(0, {
+      code: 'NETWORK_ERROR',
+      userMessageUk:
+        'Немає зв’язку з локальним сервером. Перевірте, чи запущено програму (start.cmd або npm start).',
+    });
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    const rawError = isRecord(payload) && isRecord(payload.error) ? payload.error : null;
+    const code = typeof rawError?.code === 'string' ? rawError.code : 'HTTP_ERROR';
+    const userMessageUk =
+      typeof rawError?.userMessageUk === 'string'
+        ? rawError.userMessageUk
+        : `Помилка запиту (${String(response.status)}).`;
+    const fallbackRecommended = rawError?.fallbackRecommended === true;
+    const platform =
+      rawError?.platform === 'tiktok' ||
+      rawError?.platform === 'youtube' ||
+      rawError?.platform === 'instagram' ||
+      rawError?.platform === 'facebook'
+        ? rawError.platform
+        : undefined;
+
+    throw new ApiRequestError(response.status, {
+      code,
+      userMessageUk,
+      fallbackRecommended,
+      ...(platform !== undefined ? { platform } : {}),
+    });
+  }
+
+  return payload as T;
+}
+
+export function fetchDashboard(): Promise<DashboardSummary> {
+  return requestJson<DashboardSummary>('/api/dashboard');
+}
+
+export function createAccount(input: {
+  name: string;
+  url: string;
+  platform?: Platform;
+}): Promise<Account> {
+  return requestJson<Account>('/api/accounts', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateAccount(
+  id: number,
+  input: { name?: string; url?: string; platform?: Platform },
+): Promise<Account> {
+  return requestJson<Account>(`/api/accounts/${String(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteAccount(id: number): Promise<void> {
+  return requestJson<void>(`/api/accounts/${String(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function scanAccountAuto(accountId: number): Promise<AutoScanResponse> {
+  return requestJson<AutoScanResponse>(`/api/accounts/${String(accountId)}/scan/auto`, {
+    method: 'POST',
+  });
+}
+
+export function scanAccountFallback(
+  accountId: number,
+  input: { rawText: string; excludePinned?: boolean },
+): Promise<FallbackScanResponse> {
+  return requestJson<FallbackScanResponse>(
+    `/api/accounts/${String(accountId)}/scan/fallback`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function fetchAccountSnapshots(accountId: number): Promise<SnapshotRecord[]> {
+  return requestJson<SnapshotRecord[]>(`/api/accounts/${String(accountId)}/snapshots`);
+}
+
+export function fetchSnapshotVideos(snapshotId: number): Promise<StoredVideoRecord[]> {
+  return requestJson<StoredVideoRecord[]>(`/api/snapshots/${String(snapshotId)}/videos`);
+}

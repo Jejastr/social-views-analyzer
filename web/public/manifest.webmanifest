@@ -1,0 +1,19 @@
+{
+  "name": "Аналіз переглядів — Короткі відео",
+  "short_name": "Перегляди",
+  "description": "Локальний підрахунок переглядів коротких відео у TikTok, YouTube Shorts, Instagram Reels та Facebook Reels",
+  "lang": "uk",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
