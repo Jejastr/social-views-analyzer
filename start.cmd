@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title Social Views Analyzer
+title Підрахунок переглядів — Social Views Analyzer
 
 where node >nul 2>nul
 if %ERRORLEVEL% neq 0 (
@@ -38,6 +38,9 @@ if %ERRORLEVEL% neq 0 (
 )
 
 :run
+for /f "tokens=5" %%a in ('netstat -aon ^| findstr ":3000" ^| findstr "LISTENING"') do (
+  taskkill /F /PID %%a >nul 2>nul
+)
 echo Запуск локального сервера http://localhost:3000 ...
 start "" cmd /c "timeout /t 1 /nobreak >nul & start http://localhost:3000"
 node dist/server/index.js

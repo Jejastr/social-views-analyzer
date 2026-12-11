@@ -6,7 +6,7 @@ import {
   type FetchLike,
   type PlatformAdapter,
 } from './types.js';
-import { YtDlpRunner } from './ytDlpRunner.js';
+import { YtDlpRunner, type UnresolvedYtDlpEntry } from './ytDlpRunner.js';
 
 export interface YouTubeAdapterOptions {
   youtubeApiKey?: string;
@@ -25,6 +25,9 @@ const ISO_DURATION_REGEX =
 
 const MAX_SHORT_DURATION_SECONDS = 180;
 const DEFAULT_MAX_VIDEOS = 200;
+const INNERTUBE_PLAYER_ENDPOINT =
+  'https://www.youtube.com/youtubei/v1/player?prettyPrint=false';
+const INNERTUBE_CONCURRENCY = 12;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -275,7 +278,21 @@ export class YouTubeAdapter implements PlatformAdapter {
 
   private async fetchViaYtDlp(normalizedUrl: string): Promise<AdapterFetchResult> {
     const extracted = await this.ytDlpRunner.extractFlatPlaylist(normalizedUrl, 'youtube');
-    if (extracted.videos.length === 0) {
+
+    const videos: VideoEntry[] = [...extracted.videos];
+    let warnings: string[] = [...extracted.warnings];
+
+    if (extracted.unresolvedEntries.length > 0) {
+      const resolvedFromPlayer = await this.resolveExactViewsViaInnerTube(
+        extracted.unresolvedEntries,
+      );
+      if (resolvedFromPlayer.videos.length > 0) {
+        videos.push(...resolvedFromPlayer.videos);
+        warnings = resolvedFromPlayer.warnings;
+      }
+    }
+
+    if (videos.length === 0) {
       throw new PlatformAdapterError({
         code: 'NOT_FOUND',
         platform: 'youtube',
@@ -290,9 +307,99 @@ export class YouTubeAdapter implements PlatformAdapter {
       platform: 'youtube',
       source: 'auto',
       provider: 'yt-dlp',
-      videos: extracted.videos,
-      warnings: extracted.warnings,
+      videos,
+      warnings,
     };
+  }
+
+  private async resolveExactViewsViaInnerTube(
+    entries: readonly UnresolvedYtDlpEntry[],
+  ): Promise<{ videos: VideoEntry[]; warnings: string[] }> {
+    const resolvedByIndex = new Array<VideoEntry | null>(entries.length).fill(null);
+    const warnings: string[] = [];
+    let cursor = 0;
+
+    const worker = async (): Promise<void> => {
+      while (cursor < entries.length) {
+        const index = cursor;
+        cursor += 1;
+        const entry = entries[index];
+        if (!entry) {
+          continue;
+        }
+
+        try {
+          const response = await this.fetchFn(INNERTUBE_PLAYER_ENDPOINT, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              context: {
+                client: {
+                  clientName: 'WEB',
+                  clientVersion: '2.20250101.00.00',
+                },
+              },
+              videoId: entry.externalId,
+            }),
+          });
+
+          if (!response.ok) {
+            warnings.push(
+              `Не вдалося отримати перегляди для відео "${entry.title ?? entry.externalId}".`,
+            );
+            continue;
+          }
+
+          const payload: unknown = await response.json();
+          const details =
+            isRecord(payload) && isRecord(payload.videoDetails)
+              ? payload.videoDetails
+              : undefined;
+          const rawViews = details?.viewCount;
+          const parsedViews =
+            typeof rawViews === 'string'
+              ? Number(rawViews)
+              : typeof rawViews === 'number'
+                ? rawViews
+                : Number.NaN;
+
+          if (!Number.isFinite(parsedViews) || parsedViews < 0) {
+            warnings.push(
+              `Відео "${entry.title ?? entry.externalId}" пропущено, бо кількість переглядів прихована.`,
+            );
+            continue;
+          }
+
+          const resolvedTitle =
+            entry.title ??
+            (typeof details?.title === 'string' && details.title.trim()
+              ? details.title.trim()
+              : undefined);
+
+          resolvedByIndex[index] = {
+            externalId: entry.externalId,
+            url: entry.url ?? `https://www.youtube.com/shorts/${entry.externalId}`,
+            views: Math.round(parsedViews),
+            ...(resolvedTitle !== undefined ? { title: resolvedTitle } : {}),
+          };
+        } catch {
+          warnings.push(
+            `Не вдалося завантажити дані для відео "${entry.title ?? entry.externalId}".`,
+          );
+        }
+      }
+    };
+
+    const workerCount = Math.min(INNERTUBE_CONCURRENCY, entries.length);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+    const videos = resolvedByIndex.filter(
+      (item): item is VideoEntry => item !== null,
+    );
+    return { videos, warnings };
   }
 
   private async fetchViaYouTubeApi(

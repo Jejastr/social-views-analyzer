@@ -73,6 +73,59 @@ describe('YouTubeAdapter', () => {
     ]);
   });
 
+  it('resolves exact view counts via YouTube InnerTube player when flat-playlist omits view_count', async () => {
+    const runner = new YtDlpRunner({
+      execCommand: async () => ({
+        stdout: [
+          JSON.stringify({
+            id: 'rkHlUZt9hnA',
+            title: 'Кстаті',
+            webpage_url: 'https://www.youtube.com/shorts/rkHlUZt9hnA',
+          }),
+          JSON.stringify({
+            id: 'JsAoay-P98o',
+            title: 'Жесть',
+            webpage_url: 'https://www.youtube.com/shorts/JsAoay-P98o',
+          }),
+        ].join('\n'),
+        stderr: '',
+      }),
+    });
+
+    const mockFetch: FetchLike = async (input, init) => {
+      expect(String(input)).toContain('/youtubei/v1/player');
+      const body = JSON.parse(String(init?.body ?? '{}')) as { videoId?: string };
+      if (body.videoId === 'rkHlUZt9hnA') {
+        return jsonResponse({
+          videoDetails: { videoId: 'rkHlUZt9hnA', title: 'Кстаті', viewCount: '946' },
+        });
+      }
+      return jsonResponse({
+        videoDetails: { videoId: 'JsAoay-P98o', title: 'Жесть', viewCount: '1380' },
+      });
+    };
+
+    const adapter = new YouTubeAdapter({ ytDlpRunner: runner, fetchFn: mockFetch });
+    const result = await adapter.fetchVideos('https://youtube.com/@budnibezfiltriv?si=R123');
+
+    expect(result.provider).toBe('yt-dlp');
+    expect(result.warnings).toEqual([]);
+    expect(result.videos).toEqual([
+      {
+        externalId: 'rkHlUZt9hnA',
+        title: 'Кстаті',
+        url: 'https://www.youtube.com/shorts/rkHlUZt9hnA',
+        views: 946,
+      },
+      {
+        externalId: 'JsAoay-P98o',
+        title: 'Жесть',
+        url: 'https://www.youtube.com/shorts/JsAoay-P98o',
+        views: 1_380,
+      },
+    ]);
+  });
+
   it('uses official YouTube Data API v3 when youtubeApiKey is provided and filters Shorts <= 180s', async () => {
     const mockFetch: FetchLike = async (input) => {
       const url = String(input);

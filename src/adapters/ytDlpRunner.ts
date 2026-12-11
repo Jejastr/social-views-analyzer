@@ -22,8 +22,15 @@ export interface YtDlpRunnerOptions {
   execCommand?: CommandExecutor;
 }
 
+export interface UnresolvedYtDlpEntry {
+  externalId: string;
+  title?: string;
+  url?: string;
+}
+
 export interface YtDlpExtractResult {
   videos: VideoEntry[];
+  unresolvedEntries: UnresolvedYtDlpEntry[];
   warnings: string[];
 }
 
@@ -219,10 +226,11 @@ export class YtDlpRunner {
       .filter((line) => line.length > 0);
 
     if (lines.length === 0) {
-      return { videos: [], warnings: [] };
+      return { videos: [], unresolvedEntries: [], warnings: [] };
     }
 
     const videos: VideoEntry[] = [];
+    const unresolvedEntries: UnresolvedYtDlpEntry[] = [];
     const warnings: string[] = [];
     let validJsonObjects = 0;
 
@@ -261,6 +269,13 @@ export class YtDlpRunner {
             : undefined;
 
       if (views === null) {
+        if (id !== undefined) {
+          unresolvedEntries.push({
+            externalId: id,
+            ...(title !== undefined ? { title } : {}),
+            ...(webpageUrl !== undefined ? { url: webpageUrl } : {}),
+          });
+        }
         const label = title ?? id ?? `#${String(i + 1)}`;
         warnings.push(`Відео "${label}" пропущено, оскільки поле view_count відсутнє.`);
         continue;
@@ -285,6 +300,6 @@ export class YtDlpRunner {
       });
     }
 
-    return { videos, warnings };
+    return { videos, unresolvedEntries, warnings };
   }
 }
