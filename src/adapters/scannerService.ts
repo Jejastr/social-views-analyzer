@@ -82,7 +82,7 @@ export class AccountScannerService {
         platform: account.platform,
         message: `Fallback text parser found zero view counts for account ${String(accountId)}.`,
         userMessageUk:
-          'У вставленому тексті не знайдено жодного показника переглядів. Скопіюйте сторінку з відео (Ctrl+A -> Ctrl+C) та спробуйте ще раз.',
+          'У вставленому тексті не знайшлося чисел із переглядами. Відкрийте вкладку з відео, натисніть Ctrl+A, потім Ctrl+C і вставте скопійований текст ще раз.',
         fallbackRecommended: false,
       });
     }

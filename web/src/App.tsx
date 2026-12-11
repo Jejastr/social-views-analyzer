@@ -58,8 +58,11 @@ export function App() {
   const [historyAccount, setHistoryAccount] = useState<Account | null>(null);
   const [deletingAccount, setDeletingAccount] = useState<Account | null>(null);
 
+  const quickUrlInputId = useId();
+  const quickNameInputId = useId();
   const deleteDialogRef = useRef<HTMLDialogElement | null>(null);
   const deleteTitleId = useId();
+
   useModalDialog(
     deleteDialogRef,
     deletingAccount !== null,
@@ -74,7 +77,7 @@ export function App() {
       setStatusMessage(
         error instanceof Error
           ? error.message
-          : 'Не вдалося завантажити дані дашборду.',
+          : 'Не вдалося завантажити список ваших сторінок.',
       );
     } finally {
       setIsInitialLoading(false);
@@ -104,7 +107,7 @@ export function App() {
       try {
         const result = await scanAccountAuto(account.id);
         setStatusMessage(
-          `«${account.name}»: нараховано ${formatNumber(result.snapshot.totalViews)} переглядів (${formatNumber(result.snapshot.videoCount)} відео).`,
+          `Готово! Сторінка «${account.name}» має ${formatNumber(result.snapshot.totalViews)} переглядів (${formatNumber(result.snapshot.videoCount)} відео).`,
         );
         await loadDashboard();
       } catch (error) {
@@ -128,7 +131,7 @@ export function App() {
               message:
                 error instanceof Error
                   ? error.message
-                  : 'Не вдалося виконати автозбір.',
+                  : 'Не вдалося автоматично порахувати перегляди. Спробуйте ще раз.',
               fallbackRecommended: false,
             },
           }));
@@ -144,10 +147,20 @@ export function App() {
     [loadDashboard],
   );
 
+  const handleRecalculateAll = useCallback(async () => {
+    if (summary.accounts.length === 0) {
+      return;
+    }
+    setStatusMessage('Перераховуємо перегляди для всіх доданих сторінок...');
+    for (const item of summary.accounts) {
+      await handleAutoScan(item.account);
+    }
+  }, [summary.accounts, handleAutoScan]);
+
   const handleInstallYtDlp = useCallback(
     async (accountToScanAfter?: Account) => {
       setIsInstallingYtDlp(true);
-      setStatusMessage('Завантажую офіційну утиліту yt-dlp...');
+      setStatusMessage('Завантажуємо модуль автоматичного підрахунку. Зачекайте кілька секунд...');
       try {
         const res = await installYtDlpTool();
         setYtDlpInstalled(res.installed);
@@ -160,9 +173,7 @@ export function App() {
           }
           return next;
         });
-        setStatusMessage(
-          `Утиліту yt-dlp ${res.version ? `(${res.version}) ` : ''}успішно встановлено! Запускаю підрахунок...`,
-        );
+        setStatusMessage('Автоматичний підрахунок увімкнено! Рахуємо перегляди...');
 
         if (accountToScanAfter) {
           await handleAutoScan(accountToScanAfter);
@@ -176,7 +187,7 @@ export function App() {
         setStatusMessage(
           error instanceof Error
             ? error.message
-            : 'Не вдалося встановити yt-dlp автоматично. Виконайте в PowerShell: winget install yt-dlp.yt-dlp',
+            : 'Не вдалося завантажити модуль автоматично. Перевірте підключення до інтернету та спробуйте ще раз.',
         );
       } finally {
         setIsInstallingYtDlp(false);
@@ -219,7 +230,7 @@ export function App() {
         setStatusMessage(
           error instanceof Error
             ? error.message
-            : 'Не вдалося додати посилання. Перевірте правильність URL.',
+            : 'Не вдалося додати сторінку. Перевірте, чи правильно скопійовано посилання.',
         );
       } finally {
         setIsQuickAdding(false);
@@ -246,7 +257,7 @@ export function App() {
     async (input: { name: string; url: string; platform?: Platform }) => {
       if (editingAccount) {
         await updateAccount(editingAccount.id, input);
-        setStatusMessage(`Акаунт «${input.name}» оновлено.`);
+        setStatusMessage(`Зміни для «${input.name}» збережено.`);
         await loadDashboard();
       } else {
         const created = await createAccount(input);
@@ -264,13 +275,13 @@ export function App() {
     const target = deletingAccount;
     try {
       await deleteAccount(target.id);
-      setStatusMessage(`Акаунт «${target.name}» видалено.`);
+      setStatusMessage(`Сторінку «${target.name}» видалено зі списку.`);
       deleteDialogRef.current?.close();
       setDeletingAccount(null);
       await loadDashboard();
     } catch (error) {
       setStatusMessage(
-        error instanceof Error ? error.message : 'Не вдалося видалити акаунт.',
+        error instanceof Error ? error.message : 'Не вдалося видалити сторінку.',
       );
     }
   }, [deletingAccount, loadDashboard]);
@@ -287,7 +298,7 @@ export function App() {
         return copy;
       });
       setStatusMessage(
-        `Збережено замір: ${formatNumber(result.snapshot.totalViews)} переглядів (${formatNumber(result.snapshot.videoCount)} відео).`,
+        `Готово! Пораховано ${formatNumber(result.snapshot.totalViews)} переглядів (${formatNumber(result.snapshot.videoCount)} відео).`,
       );
       await loadDashboard();
     },
@@ -298,7 +309,7 @@ export function App() {
     <div className="app-shell">
       <DashboardHeader
         onAddAccount={handleOpenAdd}
-        onRefreshAll={() => void loadDashboard()}
+        onRefreshAll={() => void handleRecalculateAll()}
         isBusy={scanningIds.size > 0 || isInstallingYtDlp}
         hasAccounts={summary.totalAccounts > 0}
       />
@@ -306,13 +317,17 @@ export function App() {
       <GlobalStatsBar summary={summary} />
 
       {ytDlpInstalled === false && (
-        <section className="tool-banner" role="region" aria-label="Рекомендація встановлення yt-dlp">
+        <section
+          className="tool-banner"
+          role="region"
+          aria-label="Увімкнення автоматичного підрахунку"
+        >
           <div className="tool-banner-text">
-            <strong>Рекомендовано встановити утиліту yt-dlp</strong>
+            <strong>Увімкніть автоматичний підрахунок за посиланням</strong>
             <span>
-              Вона потрібна, щоб програма автоматично рахувала перегляди прямо за
-              посиланням без ручних дій. Можна встановити в 1 клік або командою:
-              <code className="tool-banner-code">winget install yt-dlp.yt-dlp</code>
+              Щоб програма сама відкривала посилання й рахувала перегляди без ручної
+              роботи, натисніть кнопку праворуч. Це безкоштовно, займає кілька секунд і
+              робиться лише один раз.
             </span>
           </div>
           <button
@@ -322,36 +337,53 @@ export function App() {
             disabled={isInstallingYtDlp}
           >
             {isInstallingYtDlp
-              ? '⏳ Встановлюю yt-dlp...'
-              : '⬇️ Встановити yt-dlp автоматично'}
+              ? '⏳ Завантажуємо модуль...'
+              : '⬇️ Увімкнути автопідрахунок'}
           </button>
         </section>
       )}
 
       <form className="quick-add-bar" onSubmit={(e) => void handleQuickSubmit(e)}>
-        <input
-          type="url"
-          required
-          className="input quick-add-url"
-          placeholder="Вставте посилання на профіль (YouTube, TikTok, Instagram, Facebook)..."
-          aria-label="Посилання на профіль"
-          value={quickUrl}
-          onChange={(e) => setQuickUrl(e.target.value)}
-        />
-        <input
-          type="text"
-          className="input quick-add-name"
-          placeholder="Підпис (необов’язково)"
-          aria-label="Власний підпис акаунта"
-          value={quickName}
-          onChange={(e) => setQuickName(e.target.value)}
-        />
+        <div className="quick-add-field-url">
+          <label htmlFor={quickUrlInputId} className="quick-add-label">
+            Посилання на сторінку з відео
+          </label>
+          <input
+            id={quickUrlInputId}
+            name="quickUrl"
+            type="url"
+            required
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            className="input"
+            placeholder="Наприклад: https://www.youtube.com/@ваш_канал або https://www.tiktok.com/@профіль"
+            value={quickUrl}
+            onChange={(e) => setQuickUrl(e.target.value)}
+          />
+        </div>
+
+        <div className="quick-add-field-name">
+          <label htmlFor={quickNameInputId} className="quick-add-label">
+            Назва для себе (необов’язково)
+          </label>
+          <input
+            id={quickNameInputId}
+            name="quickName"
+            type="text"
+            className="input"
+            placeholder="Наприклад: Мій основний канал"
+            value={quickName}
+            onChange={(e) => setQuickName(e.target.value)}
+          />
+        </div>
+
         <button
           type="submit"
           className="btn btn-primary"
           disabled={isQuickAdding || isInstallingYtDlp}
         >
-          {isQuickAdding ? '⏳ Додаю...' : '⚡ Порахувати'}
+          {isQuickAdding ? '⏳ Рахуємо...' : '⚡ Порахувати перегляди'}
         </button>
       </form>
 
@@ -362,7 +394,7 @@ export function App() {
             type="button"
             className="btn btn-sm"
             onClick={() => setStatusMessage(null)}
-            aria-label="Приховати повідомлення"
+            aria-label="Закрити повідомлення"
           >
             ✕
           </button>
@@ -372,19 +404,19 @@ export function App() {
       <main>
         {isInitialLoading ? (
           <div className="empty-state">
-            <p>Завантаження даних...</p>
+            <p>Завантажуємо ваші сторінки...</p>
           </div>
         ) : summary.accounts.length === 0 ? (
           <section className="empty-state">
-            <h2>Вставте посилання у поле вище</h2>
+            <h2>Тут з’являться ваші сторінки та сума переглядів</h2>
             <p>
-              Скопіюйте посилання на свій канал або профіль, вставте його зверху і
-              натисніть «Порахувати» — програма сама підрахує суму переглядів і кількість
-              відео.
+              Скопіюйте посилання на свій профіль у TikTok, YouTube, Instagram або
+              Facebook, вставте його в поле вище та натисніть «Порахувати перегляди».
+              Більше не потрібно складати числа на калькуляторі вручну.
             </p>
           </section>
         ) : (
-          <section className="accounts-grid" aria-label="Список акаунтів">
+          <section className="accounts-grid" aria-label="Ваші сторінки">
             {summary.accounts.map((overview) => (
               <AccountCard
                 key={overview.account.id}
@@ -427,14 +459,14 @@ export function App() {
       <dialog ref={deleteDialogRef} closedby="any" aria-labelledby={deleteTitleId}>
         <div className="dialog-header">
           <h1 id={deleteTitleId} className="dialog-title">
-            Видалити акаунт?
+            Видалити сторінку зі списку?
           </h1>
         </div>
         <div className="dialog-body">
           <p style={{ margin: 0 }}>
-            Ви дійсно хочете видалити акаунт{' '}
-            <strong>«{deletingAccount?.name ?? ''}»</strong> разом з усією історією його
-            замірів? Цю дію неможливо скасувати.
+            Сторінку <strong>«{deletingAccount?.name ?? ''}»</strong> та історію її
+            підрахунків буде видалено з програми. На ваш профіль у соцмережі це ніяк не
+            вплине.
           </p>
         </div>
         <div className="dialog-footer">
@@ -444,14 +476,14 @@ export function App() {
             autoFocus
             onClick={() => deleteDialogRef.current?.close()}
           >
-            Скасувати
+            Залишити
           </button>
           <button
             type="button"
             className="btn btn-danger-ghost"
             onClick={() => void handleConfirmDelete()}
           >
-            Видалити
+            Видалити зі списку
           </button>
         </div>
       </dialog>

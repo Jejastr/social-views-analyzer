@@ -55,7 +55,7 @@ export function FallbackPasteDialog({
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : 'Не вдалося розпізнати перегляди у вставленому тексті.',
+          : 'У вставленому тексті не вдалося знайти числа з переглядами.',
       );
     } finally {
       setIsSubmitting(false);
@@ -66,7 +66,7 @@ export function FallbackPasteDialog({
     <dialog ref={dialogRef} closedby="any" aria-labelledby={titleId}>
       <div className="dialog-header">
         <h1 id={titleId} className="dialog-title">
-          Швидка вставка {account ? `— ${account.name}` : ''}
+          Підрахунок зі скопійованої сторінки{account ? ` — ${account.name}` : ''}
         </h1>
         <button
           type="button"
@@ -81,31 +81,32 @@ export function FallbackPasteDialog({
       <form onSubmit={(e) => void handleSubmit(e)}>
         <div className="dialog-body">
           <div className="hint-box">
-            <strong>Як порахувати за 3 секунди:</strong>
-            <ol style={{ margin: '0.4rem 0 0', paddingInlineStart: '1.2rem' }}>
+            <strong>Якщо соцмережа просить вхід, порахуйте за 5 секунд:</strong>
+            <ol style={{ margin: '0.45rem 0 0', paddingInlineStart: '1.2rem' }}>
               <li>
-                Відкрийте свій профіль{' '}
-                {account ? `(${PLATFORM_LABELS[account.platform]})` : ''} на вкладці з
-                короткими відео.
+                Відкрийте свою сторінку з відео{' '}
+                {account ? `(${PLATFORM_LABELS[account.platform]})` : ''} у браузері.
               </li>
               <li>
-                Натисніть <code>Ctrl + A</code>, потім <code>Ctrl + C</code>.
+                Натисніть на клавіатурі <code>Ctrl + A</code> (виділити все), а потім{' '}
+                <code>Ctrl + C</code> (скопіювати).
               </li>
               <li>
-                Вставте скопійований текст нижче (<code>Ctrl + V</code>) — програма сама
-                відсіє підписників/лайки й підсумує перегляди відео.
+                Клікніть у поле нижче й натисніть <code>Ctrl + V</code> — програма сама
+                відбере тільки перегляди відео та порахує суму.
               </li>
             </ol>
           </div>
 
           <div className="form-field">
-            <label htmlFor={textareaId}>Скопійований текст сторінки або список чисел</label>
+            <label htmlFor={textareaId}>Вставте сюди скопійований текст сторінки</label>
             <textarea
               id={textareaId}
+              name="rawText"
               className="textarea"
               required
               autoFocus
-              placeholder="Вставте сюди текст сторінки (Ctrl+V) або список переглядів: 12,5 тис., 4 320, 1,2 млн..."
+              placeholder="Натисніть Ctrl + V, щоб вставити скопійовану сторінку (або просто впишіть числа переглядів через пробіл чи з нового рядка: 12,5 тис., 4 320, 1,2 млн)"
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
             />
@@ -114,12 +115,13 @@ export function FallbackPasteDialog({
           <div className="checkbox-row">
             <input
               id={checkboxId}
+              name="excludePinned"
               type="checkbox"
               checked={excludePinned}
               onChange={(e) => setExcludePinned(e.target.checked)}
             />
             <label htmlFor={checkboxId}>
-              Не враховувати закріплені відео (Pinned / Закріплено)
+              Не додавати закріплені відео до загальної суми
             </label>
           </div>
 
@@ -140,7 +142,7 @@ export function FallbackPasteDialog({
             Скасувати
           </button>
           <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
-            {isSubmitting ? 'Підрахунок...' : 'Порахувати та зберегти'}
+            {isSubmitting ? 'Рахуємо...' : 'Порахувати перегляди'}
           </button>
         </div>
       </form>

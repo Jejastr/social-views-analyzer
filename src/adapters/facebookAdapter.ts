@@ -86,7 +86,7 @@ export class FacebookAdapter implements PlatformAdapter {
         platform: 'facebook',
         message: 'META_ACCESS_TOKEN or FACEBOOK_PAGE_ID is not configured.',
         userMessageUk:
-          'Для автозбору Facebook Reels додайте META_ACCESS_TOKEN та FACEBOOK_PAGE_ID у .env або скористайтеся швидкою вставкою (Ctrl+V).',
+          'Facebook не віддає перегляди автоматично без підключеного бізнес-доступу. Ви можете порахувати всі перегляди за 5 секунд зі скопійованої сторінки.',
         fallbackRecommended: true,
       });
     }

@@ -49,7 +49,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     throw new ApiRequestError(0, {
       code: 'NETWORK_ERROR',
       userMessageUk:
-        'Немає зв’язку з локальним сервером. Перевірте, чи запущено програму (start.cmd або npm start).',
+        'Програму на комп’ютері зараз зупинено. Відкрийте її через ярлик «Аналіз переглядів» на робочому столі.',
     });
   }
 

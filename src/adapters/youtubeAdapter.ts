@@ -66,7 +66,8 @@ export function normalizeYouTubeShortsUrl(rawUrl: string): string {
       code: 'UNSUPPORTED_URL',
       platform: 'youtube',
       message: `URL is not a valid YouTube URL: "${rawUrl}"`,
-      userMessageUk: 'Вказане посилання не належить до YouTube.',
+      userMessageUk:
+        'Це посилання не схоже на адресу YouTube-каналу. Вставте посилання виду https://www.youtube.com/@ваш_канал',
       fallbackRecommended: false,
     });
   }
@@ -153,7 +154,7 @@ async function fetchYouTubeJson(
       platform: 'youtube',
       message: 'Network request to YouTube Data API failed.',
       userMessageUk:
-        'Не вдалося підключитися до YouTube Data API. Перевірте інтернет або використайте швидку вставку (Ctrl+V).',
+        'Не вдалося з’єднатися з YouTube. Перевірте інтернет або порахуйте перегляди зі скопійованої сторінки.',
       fallbackRecommended: true,
       cause: error,
     });
@@ -191,7 +192,7 @@ async function fetchYouTubeJson(
         platform: 'youtube',
         message: `YouTube Data API quota/rate limit exceeded: ${message}`,
         userMessageUk:
-          'Вичерпано денний ліміт YouTube Data API. Скористайтеся швидкою вставкою (Ctrl+V) або зачекайте оновлення квоти.',
+          'Сьогоднішній ліміт автоматичних запитів до YouTube вичерпано. Спробуйте пізніше або порахуйте зі скопійованої сторінки.',
         fallbackRecommended: true,
       });
     }
@@ -202,7 +203,7 @@ async function fetchYouTubeJson(
         platform: 'youtube',
         message: `YouTube Data API authentication error: ${message}`,
         userMessageUk:
-          'Ключ YOUTUBE_API_KEY недійсний або не має доступу до YouTube Data API v3. Перевірте .env або використайте швидку вставку (Ctrl+V).',
+          'Автоматичний доступ до YouTube зараз не налаштований або ключ доступу застарів. Можна порахувати перегляди зі скопійованої сторінки.',
         fallbackRecommended: true,
       });
     }
@@ -280,7 +281,7 @@ export class YouTubeAdapter implements PlatformAdapter {
         platform: 'youtube',
         message: `No YouTube Shorts found at ${normalizedUrl}`,
         userMessageUk:
-          'На вкладці Shorts цього каналу не знайдено відео або доступ обмежено. Перевірте посилання або скористайтеся швидкою вставкою (Ctrl+V).',
+          'На вкладці Shorts цього каналу поки немає коротких відео (або доступ до них обмежено). Перевірте посилання чи порахуйте зі скопійованої сторінки.',
         fallbackRecommended: true,
       });
     }

@@ -290,23 +290,41 @@ body {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-color);
   border-radius: 0.95rem;
-  padding: 1rem 1.15rem;
+  padding: 1.1rem 1.2rem;
   margin-block-end: 1.5rem;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
+  align-items: flex-end;
+  gap: 0.85rem;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
 }
 
-.quick-add-url {
-  flex: 2 1 260px;
+.quick-add-field-url {
+  flex: 2 1 280px;
   min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
 }
 
-.quick-add-name {
-  flex: 1 1 180px;
+.quick-add-field-name {
+  flex: 1 1 190px;
   min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.quick-add-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.stat-hint {
+  margin: 0.2rem 0 0;
+  font-size: 0.76rem;
+  color: var(--text-muted);
 }
 
 /* Empty state */

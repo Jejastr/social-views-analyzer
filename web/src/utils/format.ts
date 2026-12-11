@@ -35,8 +35,8 @@ export const PLATFORM_LABELS: Readonly<Record<Platform, string>> = {
 };
 
 export const SOURCE_LABELS: Readonly<Record<SnapshotSource, string>> = {
-  auto: 'Автозбір',
-  fallback: 'Швидка вставка',
+  auto: 'За посиланням',
+  fallback: 'Зі скопійованої сторінки',
   manual: 'Вручну',
 };
 
