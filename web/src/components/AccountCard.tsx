@@ -11,6 +11,7 @@ import {
   SimpleGrid,
   Stack,
   Text,
+  Tooltip,
 } from '@mantine/core';
 import {
   AlertCircle,
@@ -22,6 +23,7 @@ import {
   Folder as FolderIcon,
   FolderInput,
   Inbox,
+  Info,
   ListVideo,
   MoreVertical,
   Pencil,
@@ -191,9 +193,30 @@ export function AccountCard({
               <Paper withBorder p="sm" radius="md">
                 <SimpleGrid cols={2} spacing="sm" verticalSpacing="xs">
                   <div>
-                    <Text size="xs" c="dimmed">
-                      Усього переглядів
-                    </Text>
+                    <Group gap={4} align="center" wrap="nowrap">
+                      <Text size="xs" c="dimmed">
+                        Усього переглядів
+                      </Text>
+                      {account.platform === 'youtube' &&
+                        latestSnapshot.source === 'auto' && (
+                          <Tooltip
+                            multiline
+                            w={290}
+                            label="Точна сума зарахованих переглядів із плеєра кожного відео YouTube (без заокруглень вітрини каналу та миттєвих прогортань у стрічці)."
+                          >
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                cursor: 'help',
+                                color: 'var(--mantine-color-dimmed)',
+                              }}
+                            >
+                              <Info size={12} />
+                            </span>
+                          </Tooltip>
+                        )}
+                    </Group>
                     <Group gap={6} align="center" mt={2}>
                       <Text fw={700} size="lg" className="tabular-nums">
                         {formatNumber(latestSnapshot.totalViews)}
