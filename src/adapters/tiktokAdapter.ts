@@ -17,7 +17,8 @@ function normalizeTikTokUrl(rawUrl: string): string {
       code: 'UNSUPPORTED_URL',
       platform: 'tiktok',
       message: `URL is not a valid TikTok URL: "${rawUrl}"`,
-      userMessageUk: 'Вказане посилання не належить до TikTok.',
+      userMessageUk:
+        'Це посилання не схоже на профіль TikTok. Вставте посилання виду https://www.tiktok.com/@ваш_профіль',
       fallbackRecommended: false,
     });
   }
@@ -48,7 +49,7 @@ export class TikTokAdapter implements PlatformAdapter {
         platform: 'tiktok',
         message: `TikTok returned zero accessible videos with view counts for ${normalizedUrl}.`,
         userMessageUk:
-          'TikTok не повернув перегляди відео автоматично (можливе обмеження доступу або порожній профіль). Скористайтеся швидкою вставкою тексту сторінки (Ctrl+V).',
+          'TikTok тимчасово приховав список відео для автоматичної перевірки (або у профілі ще немає відео). Ви можете порахувати перегляди за 5 секунд зі скопійованої сторінки.',
         fallbackRecommended: true,
       });
     }

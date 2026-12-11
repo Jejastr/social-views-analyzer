@@ -87,7 +87,7 @@ function mapExecError(error: unknown, platform: Platform): PlatformAdapterError 
       platform,
       message: 'yt-dlp binary was not found (ENOENT).',
       userMessageUk:
-        'Утиліту yt-dlp не знайдено на комп’ютері. Рекомендуємо встановити yt-dlp для автоматичного підрахунку переглядів за посиланням (натисніть «Встановити yt-dlp» нижче або виконайте: winget install yt-dlp.yt-dlp).',
+        'Щоб рахувати перегляди автоматично за посиланням, натисніть кнопку нижче — програма сама завантажить потрібний модуль за кілька секунд.',
       fallbackRecommended: true,
       cause: error,
     });
@@ -99,7 +99,7 @@ function mapExecError(error: unknown, platform: Platform): PlatformAdapterError 
       platform,
       message: 'yt-dlp execution timed out.',
       userMessageUk:
-        'Час очікування відповіді від платформи вичерпано. Спробуйте ще раз або скористайтеся швидкою вставкою (Ctrl+V).',
+        'Соцмережа відповідає занадто довго. Перевірте інтернет і спробуйте натиснути «Перерахувати» ще раз.',
       fallbackRecommended: true,
       cause: error,
     });
@@ -115,7 +115,7 @@ function mapExecError(error: unknown, platform: Platform): PlatformAdapterError 
       platform,
       message: `Rate limit encountered while running yt-dlp for ${platform}.`,
       userMessageUk:
-        'Платформа тимчасово обмежила кількість запитів (Rate Limit). Скористайтеся швидкою вставкою тексту сторінки (Ctrl+V).',
+        'Соцмережа тимчасово обмежила часті перевірки. Зачекайте кілька хвилин або порахуйте перегляди зі скопійованої сторінки.',
       fallbackRecommended: true,
       cause: error,
     });
@@ -137,7 +137,7 @@ function mapExecError(error: unknown, platform: Platform): PlatformAdapterError 
       platform,
       message: `Authentication or anti-bot gate encountered on ${platform}.`,
       userMessageUk:
-        'Платформа вимагає вхід в акаунт або обмежує автоматичний доступ. Скористайтеся швидкою вставкою тексту сторінки (Ctrl+V).',
+        'Ця соцмережа зараз просить увійти в акаунт і не віддає перегляди автоматично. Ви можете порахувати їх за 5 секунд зі скопійованої сторінки.',
       fallbackRecommended: true,
       cause: error,
     });
@@ -153,7 +153,8 @@ function mapExecError(error: unknown, platform: Platform): PlatformAdapterError 
       code: 'NOT_FOUND',
       platform,
       message: `Profile or playlist not found on ${platform}.`,
-      userMessageUk: 'Профіль або вкладку з відео за цим посиланням не знайдено.',
+      userMessageUk:
+        'Не вдалося знайти сторінку за цим посиланням. Перевірте, чи правильно скопійовано адресу профілю.',
       fallbackRecommended: false,
       cause: error,
     });
@@ -164,7 +165,7 @@ function mapExecError(error: unknown, platform: Platform): PlatformAdapterError 
     platform,
     message: `yt-dlp failed for ${platform}: ${shape.message ?? 'Unknown error'}`,
     userMessageUk:
-      'Не вдалося автоматично отримати дані за посиланням. Перевірте інтернет або скористайтеся швидкою вставкою (Ctrl+V).',
+      'Не вдалося завантажити дані за посиланням. Перевірте інтернет або порахуйте перегляди зі скопійованої сторінки.',
     fallbackRecommended: true,
     cause: error,
   });
@@ -279,7 +280,7 @@ export class YtDlpRunner {
         platform,
         message: 'yt-dlp returned output with zero valid JSON records.',
         userMessageUk:
-          'Не вдалося розпізнати відповідь від yt-dlp. Спробуйте оновити yt-dlp або використайте швидку вставку (Ctrl+V).',
+          'Соцмережа повернула дані в незвичному форматі. Спробуйте ще раз або порахуйте перегляди зі скопійованої сторінки.',
         fallbackRecommended: true,
       });
     }

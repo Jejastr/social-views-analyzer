@@ -52,15 +52,15 @@ function parsePositiveId(raw: unknown): number | null {
 function translateAccountValidationError(error: unknown): string {
   const message = error instanceof Error ? error.message : '';
   if (/name/i.test(message)) {
-    return 'Вкажіть назву (підпис) акаунта.';
+    return 'Впишіть назву для цієї сторінки, щоб легко її впізнати.';
   }
   if (/url/i.test(message) && /empty/i.test(message)) {
-    return 'Вкажіть посилання на профіль акаунта.';
+    return 'Вставте посилання на сторінку в соцмережі.';
   }
   if (/platform/i.test(message)) {
-    return 'Не вдалося визначити соцмережу з посилання. Підтримуються TikTok, YouTube, Instagram та Facebook (або оберіть платформу вручну).';
+    return 'За цим посиланням не вдалося впізнати соцмережу. Підійде адреса сторінки з TikTok, YouTube, Instagram або Facebook.';
   }
-  return 'Перевірте правильність введених даних акаунта.';
+  return 'Перевірте, чи правильно вказано назву та посилання на сторінку.';
 }
 
 export async function buildServer(
@@ -116,7 +116,7 @@ export async function buildServer(
           userMessageUk:
             error instanceof Error
               ? error.message
-              : 'Не вдалося завантажити yt-dlp автоматично. Виконайте в PowerShell: winget install yt-dlp.yt-dlp',
+              : 'Не вдалося завантажити модуль автоматично. Перевірте інтернет і спробуйте ще раз.',
         },
       });
     }
@@ -144,7 +144,7 @@ export async function buildServer(
       return reply.code(400).send({
         error: {
           code: 'VALIDATION_ERROR',
-          userMessageUk: 'Поля "name" та "url" є обов’язковими.',
+          userMessageUk: 'Будь ласка, вкажіть назву та посилання на сторінку.',
         },
       });
     }
@@ -349,7 +349,7 @@ export async function buildServer(
         return reply.code(400).send({
           error: {
             code: 'VALIDATION_ERROR',
-            userMessageUk: 'Поле "rawText" зі скопійованим текстом є обов’язковим.',
+            userMessageUk: 'Вставте скопійований текст сторінки для підрахунку.',
           },
         });
       }

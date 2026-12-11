@@ -87,9 +87,9 @@ export function DashboardHeader({
       <div className="brand-group">
         <img src="/icon.svg" alt="" className="brand-logo" width={42} height={42} />
         <div>
-          <h1 className="brand-title">Аналіз переглядів</h1>
+          <h1 className="brand-title">Підрахунок переглядів</h1>
           <p className="brand-subtitle">
-            TikTok • YouTube Shorts • Instagram Reels • Facebook Reels
+            Автоматична сума переглядів ваших відео у TikTok, YouTube, Instagram та Facebook
           </p>
         </div>
       </div>
@@ -99,14 +99,9 @@ export function DashboardHeader({
           type="button"
           className="btn"
           onClick={handleToggleTheme}
-          aria-label={
-            renderedScheme === 'dark'
-              ? 'Увімкнути світлу тему'
-              : 'Увімкнути темну тему'
-          }
-          title="Перемкнути тему оформлення"
+          title="Змінити вигляд: світла або темна тема"
         >
-          {renderedScheme === 'dark' ? '☀️ Світла' : '🌙 Темна'}
+          {renderedScheme === 'dark' ? '☀️ Світла тема' : '🌙 Темна тема'}
         </button>
 
         {hasAccounts && (
@@ -115,8 +110,9 @@ export function DashboardHeader({
             className="btn"
             onClick={onRefreshAll}
             disabled={isBusy}
+            title="Заново порахувати перегляди для всіх доданих сторінок"
           >
-            🔄 Оновити дані
+            🔄 Перерахувати всі
           </button>
         )}
 
@@ -126,7 +122,7 @@ export function DashboardHeader({
           onClick={onAddAccount}
           disabled={isBusy}
         >
-          + Додати акаунт
+          + Додати сторінку
         </button>
       </div>
     </header>

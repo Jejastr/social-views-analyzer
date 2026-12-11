@@ -105,14 +105,14 @@ export async function installYtDlpBinary(
 
   if (!response.ok) {
     throw new Error(
-      `Не вдалося завантажити yt-dlp із GitHub Releases (HTTP ${String(response.status)}).`,
+      'Не вдалося завантажити модуль підрахунку. Перевірте підключення до інтернету та спробуйте ще раз.',
     );
   }
 
   const arrayBuffer = await response.arrayBuffer();
   const bytes = Buffer.from(arrayBuffer);
   if (bytes.byteLength < 1_024) {
-    throw new Error('Завантажений файл yt-dlp пошкоджений або порожній.');
+    throw new Error('Завантажений файл пошкоджений. Спробуйте завантажити ще раз.');
   }
 
   mkdirSync(dirname(destPath), { recursive: true });
@@ -130,7 +130,7 @@ export async function installYtDlpBinary(
   });
 
   if (!status.installed) {
-    throw new Error('yt-dlp завантажено, але не вдалося запустити бінарний файл.');
+    throw new Error('Не вдалося запустити модуль підрахунку на цьому комп’ютері.');
   }
 
   return status;

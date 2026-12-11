@@ -12,14 +12,14 @@ export interface HistoryDialogProps {
 }
 
 const SNAPSHOT_TABLE_LABELS = {
-  '--label-2': '"Джерело"',
-  '--label-3': '"Сума переглядів"',
-  '--label-4': '"Відео"',
-  '--label-5': '"Середнє"',
+  '--label-2': '"Спосіб"',
+  '--label-3': '"Усього переглядів"',
+  '--label-4': '"Кількість відео"',
+  '--label-5': '"У середньому"',
 } as CSSProperties;
 
 const VIDEO_TABLE_LABELS = {
-  '--label-2': '"Назва / Посилання"',
+  '--label-2': '"Назва відео"',
   '--label-3': '"Перегляди"',
 } as CSSProperties;
 
@@ -66,7 +66,7 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
           setErrorMessage(
             error instanceof Error
               ? error.message
-              : 'Не вдалося завантажити історію замірів.',
+              : 'Не вдалося відкрити історію підрахунків.',
           );
         }
       })
@@ -121,7 +121,7 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
     >
       <div className="dialog-header">
         <h1 id={titleId} className="dialog-title">
-          Історія замірів {account ? `— ${account.name}` : ''}
+          Історія підрахунків{account ? ` — ${account.name}` : ''}
         </h1>
         <button
           type="button"
@@ -142,9 +142,13 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
         )}
 
         {isLoadingSnapshots ? (
-          <p style={{ margin: 0, color: 'var(--text-muted)' }}>Завантаження історії...</p>
+          <p style={{ margin: 0, color: 'var(--text-muted)' }}>
+            Завантажуємо історію підрахунків...
+          </p>
         ) : snapshots.length === 0 ? (
-          <div className="hint-box">Для цього акаунта ще немає збережених замірів.</div>
+          <div className="hint-box">
+            Для цієї сторінки ще не робили жодного підрахунку переглядів.
+          </div>
         ) : (
           <>
             <div
@@ -155,15 +159,16 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
             >
               <table className="data-table" style={SNAPSHOT_TABLE_LABELS}>
                 <caption id={snapshotsCaptionId}>
-                  Усі заміри ({snapshots.length}) — натисніть рядок для перегляду відео
+                  Попередні підрахунки ({snapshots.length}) — натисніть на рядок, щоб
+                  переглянути список усіх відео
                 </caption>
                 <thead>
                   <tr>
-                    <th scope="col">Дата та час</th>
-                    <th scope="col">Джерело</th>
-                    <th scope="col">Сума переглядів</th>
-                    <th scope="col">Відео</th>
-                    <th scope="col">Середнє</th>
+                    <th scope="col">Коли пораховано</th>
+                    <th scope="col">Спосіб</th>
+                    <th scope="col">Усього переглядів</th>
+                    <th scope="col">Кількість відео</th>
+                    <th scope="col">У середньому</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -194,7 +199,7 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
               <div>
                 {isLoadingVideos ? (
                   <p style={{ margin: 0, color: 'var(--text-muted)' }}>
-                    Завантаження списку відео...
+                    Завантажуємо список відео...
                   </p>
                 ) : videos.length > 0 ? (
                   <div
@@ -205,12 +210,12 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
                   >
                     <table className="data-table" style={VIDEO_TABLE_LABELS}>
                       <caption id={videosCaptionId}>
-                        Відео у вибраному замірі ({videos.length})
+                        Відео в цьому підрахунку ({videos.length})
                       </caption>
                       <thead>
                         <tr>
-                          <th scope="col">#</th>
-                          <th scope="col">Назва / Посилання</th>
+                          <th scope="col">№</th>
+                          <th scope="col">Назва відео</th>
                           <th scope="col">Перегляди</th>
                         </tr>
                       </thead>
@@ -232,7 +237,7 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
                                   {vid.title ?? vid.url}
                                 </a>
                               ) : (
-                                vid.title ?? `Відео #${String(idx + 1)}`
+                                vid.title ?? `Відео №${String(idx + 1)}`
                               )}
                             </td>
                             <td>

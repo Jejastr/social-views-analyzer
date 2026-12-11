@@ -25,6 +25,7 @@ export function AccountFormDialog({
   const titleId = useId();
   const nameInputId = useId();
   const urlInputId = useId();
+  const urlHelpId = useId();
   const platformSelectId = useId();
 
   const [name, setName] = useState('');
@@ -70,7 +71,7 @@ export function AccountFormDialog({
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : 'Не вдалося зберегти акаунт. Перевірте введені дані.',
+          : 'Не вдалося зберегти сторінку. Перевірте посилання та спробуйте ще раз.',
       );
     } finally {
       setIsSubmitting(false);
@@ -81,7 +82,7 @@ export function AccountFormDialog({
     <dialog ref={dialogRef} closedby="any" aria-labelledby={titleId}>
       <div className="dialog-header">
         <h1 id={titleId} className="dialog-title">
-          {editingAccount ? 'Редагувати акаунт' : 'Додати новий акаунт'}
+          {editingAccount ? 'Змінити назву або посилання' : 'Додати нову сторінку'}
         </h1>
         <button
           type="button"
@@ -96,48 +97,63 @@ export function AccountFormDialog({
       <form onSubmit={(e) => void handleSubmit(e)}>
         <div className="dialog-body">
           <div className="form-field">
-            <label htmlFor={nameInputId}>Назва / власний підпис</label>
+            <label htmlFor={nameInputId}>Назва для себе (щоб легко впізнати)</label>
             <input
               id={nameInputId}
+              name="accountName"
               className="input"
               type="text"
               required
               autoFocus
-              placeholder="Наприклад: Основний TikTok UA"
+              placeholder="Наприклад: Мій TikTok або Робочий YouTube"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
           </div>
 
           <div className="form-field">
-            <label htmlFor={urlInputId}>Посилання на профіль або вкладку відео</label>
+            <label htmlFor={urlInputId}>Посилання на сторінку з відео</label>
             <input
               id={urlInputId}
+              name="accountUrl"
               className="input"
               type="url"
               required
-              placeholder="https://www.tiktok.com/@username"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-describedby={urlHelpId}
+              placeholder="Наприклад: https://www.youtube.com/@ваш_канал"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
             />
-            {detectedPlatform && (
-              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Автоматично визначено: <strong>{PLATFORM_LABELS[detectedPlatform]}</strong>
-              </span>
-            )}
+            <span
+              id={urlHelpId}
+              style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}
+            >
+              {detectedPlatform ? (
+                <>
+                  Соцмережу розпізнано автоматично:{' '}
+                  <strong>{PLATFORM_LABELS[detectedPlatform]}</strong>
+                </>
+              ) : (
+                'Підійде посилання на профіль у TikTok, YouTube, Instagram або Facebook'
+              )}
+            </span>
           </div>
 
           <div className="form-field">
-            <label htmlFor={platformSelectId}>Платформа</label>
+            <label htmlFor={platformSelectId}>Соцмережа</label>
             <select
               id={platformSelectId}
+              name="platform"
               className="select"
               value={platformOverride}
               onChange={(e) =>
                 setPlatformOverride(e.target.value as Platform | '')
               }
             >
-              <option value="">Визначити автоматично з посилання</option>
+              <option value="">Визначити автоматично за посиланням</option>
               <option value="tiktok">TikTok</option>
               <option value="youtube">YouTube Shorts</option>
               <option value="instagram">Instagram Reels</option>
@@ -162,7 +178,11 @@ export function AccountFormDialog({
             Скасувати
           </button>
           <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
-            {isSubmitting ? 'Збереження...' : 'Зберегти'}
+            {isSubmitting
+              ? 'Зберігаємо...'
+              : editingAccount
+                ? 'Зберегти зміни'
+                : 'Додати і порахувати'}
           </button>
         </div>
       </form>

@@ -57,7 +57,7 @@ export function AccountCard({
             target="_blank"
             rel="noopener noreferrer"
             className="account-link"
-            title={account.url}
+            title={`Відкрити у новій вкладці: ${account.url}`}
           >
             {account.url}
           </a>
@@ -68,8 +68,8 @@ export function AccountCard({
             type="button"
             className="btn btn-sm"
             onClick={() => onEdit(account)}
-            aria-label={`Редагувати акаунт ${account.name}`}
-            title="Редагувати"
+            aria-label={`Змінити назву або посилання для ${account.name}`}
+            title="Змінити назву або посилання"
           >
             ✏️
           </button>
@@ -77,8 +77,8 @@ export function AccountCard({
             type="button"
             className="btn btn-sm btn-danger-ghost"
             onClick={() => onDelete(account)}
-            aria-label={`Видалити акаунт ${account.name}`}
-            title="Видалити"
+            aria-label={`Видалити сторінку ${account.name} зі списку`}
+            title="Видалити зі списку"
           >
             🗑️
           </button>
@@ -89,11 +89,14 @@ export function AccountCard({
         <>
           <div className="metrics-grid">
             <div className="metric-item">
-              <span className="metric-item-label">Сума переглядів</span>
+              <span className="metric-item-label">Усього переглядів</span>
               <span className="metric-item-value">
                 {formatNumber(latestSnapshot.totalViews)}
                 {diff && diff.totalViewsDelta !== 0 && (
-                  <span className="delta-pill">
+                  <span
+                    className="delta-pill"
+                    title="Зміна кількості переглядів від попереднього підрахунку"
+                  >
                     {formatSignedDelta(diff.totalViewsDelta)}
                   </span>
                 )}
@@ -105,7 +108,10 @@ export function AccountCard({
               <span className="metric-item-value">
                 {formatNumber(latestSnapshot.videoCount)}
                 {diff && diff.videoCountDelta !== 0 && (
-                  <span className="delta-pill">
+                  <span
+                    className="delta-pill"
+                    title="Зміна кількості відео від попереднього підрахунку"
+                  >
                     {formatSignedDelta(diff.videoCountDelta)}
                   </span>
                 )}
@@ -113,14 +119,14 @@ export function AccountCard({
             </div>
 
             <div className="metric-item">
-              <span className="metric-item-label">Середній перегляд</span>
+              <span className="metric-item-label">У середньому на відео</span>
               <span className="metric-item-value">
                 {formatNumber(latestSnapshot.averageViews)}
               </span>
             </div>
 
             <div className="metric-item">
-              <span className="metric-item-label">Топ-відео</span>
+              <span className="metric-item-label">Найпопулярніше відео</span>
               <span className="metric-item-value">
                 {latestSnapshot.topVideo
                   ? formatNumber(latestSnapshot.topVideo.views)
@@ -131,19 +137,19 @@ export function AccountCard({
 
           {latestSnapshot.topVideo?.title && (
             <div className="top-video-line" title={latestSnapshot.topVideo.title}>
-              🏆 Топ: {latestSnapshot.topVideo.title}
+              🔥 Найбільше набрало: «{latestSnapshot.topVideo.title}»
             </div>
           )}
 
           <div className="scan-meta">
-            <span>Оновлено: {formatDateTime(latestSnapshot.scannedAt)}</span>
+            <span>Останній підрахунок: {formatDateTime(latestSnapshot.scannedAt)}</span>
           </div>
         </>
       ) : (
         <div className="hint-box">
           {isScanning
-            ? 'Завантажую відео та рахую перегляди...'
-            : 'Натисніть «Порахувати перегляди», щоб отримати статистику за посиланням.'}
+            ? 'Відкриваємо сторінку та рахуємо перегляди кожного відео...'
+            : 'Перегляди ще не рахували. Натисніть «Порахувати перегляди» нижче.'}
         </div>
       )}
 
@@ -159,8 +165,8 @@ export function AccountCard({
                 disabled={isInstallingYtDlp || isScanning}
               >
                 {isInstallingYtDlp
-                  ? '⏳ Встановлюю yt-dlp...'
-                  : '⬇️ Встановити yt-dlp та порахувати'}
+                  ? '⏳ Завантажуємо модуль...'
+                  : '⬇️ Увімкнути автопідрахунок і порахувати'}
               </button>
             </div>
           ) : (
@@ -171,7 +177,7 @@ export function AccountCard({
                   className="btn btn-sm"
                   onClick={() => onOpenFallback(account)}
                 >
-                  Вставити дані зі сторінки
+                  Порахувати зі скопійованої сторінки
                 </button>
               </div>
             )
@@ -187,9 +193,9 @@ export function AccountCard({
           disabled={isScanning || isInstallingYtDlp}
         >
           {isScanning
-            ? '⏳ Рахую...'
+            ? '⏳ Рахуємо перегляди...'
             : latestSnapshot
-              ? '🔄 Перерахувати'
+              ? '🔄 Перерахувати перегляди'
               : '⚡ Порахувати перегляди'}
         </button>
 
@@ -200,7 +206,7 @@ export function AccountCard({
             onClick={() => onOpenHistory(account)}
             disabled={isScanning}
           >
-            📈 Історія
+            📈 Історія підрахунків
           </button>
         )}
       </div>

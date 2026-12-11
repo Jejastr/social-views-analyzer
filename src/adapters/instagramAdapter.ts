@@ -42,7 +42,7 @@ export async function fetchMetaGraphPage(
       platform,
       message: `Network request to Meta Graph API failed for ${platform}.`,
       userMessageUk:
-        'Не вдалося підключитися до Meta Graph API. Перевірте інтернет або скористайтеся швидкою вставкою (Ctrl+V).',
+        'Не вдалося з’єднатися з сервісом Instagram / Facebook. Перевірте інтернет або порахуйте зі скопійованої сторінки.',
       fallbackRecommended: true,
       cause: error,
     });
@@ -83,7 +83,7 @@ export async function fetchMetaGraphPage(
         platform,
         message: `Meta Graph API rate limit (${String(errCode ?? response.status)}): ${errMessage}`,
         userMessageUk:
-          'Перевищено ліміт запитів до Meta Graph API. Зачекайте або скористайтеся швидкою вставкою (Ctrl+V).',
+          'Соцмережа тимчасово обмежила часті перевірки. Зачекайте кілька хвилин або порахуйте перегляди зі скопійованої сторінки.',
         fallbackRecommended: true,
       });
     }
@@ -100,7 +100,7 @@ export async function fetchMetaGraphPage(
         platform,
         message: `Meta Graph API auth error (${String(errCode ?? response.status)}): ${errMessage}`,
         userMessageUk:
-          'Токен META_ACCESS_TOKEN недійсний, прострочений або не має потрібних прав доступу. Оновіть токен у .env або використайте швидку вставку (Ctrl+V).',
+          'Термін дії доступу до бізнес-акаунта закінчився. Ви можете порахувати перегляди за 5 секунд зі скопійованої сторінки.',
         fallbackRecommended: true,
       });
     }
@@ -236,7 +236,7 @@ export class InstagramAdapter implements PlatformAdapter {
         message:
           'META_ACCESS_TOKEN or INSTAGRAM_BUSINESS_ACCOUNT_ID is not configured.',
         userMessageUk:
-          'Для автозбору Instagram Reels додайте META_ACCESS_TOKEN та INSTAGRAM_BUSINESS_ACCOUNT_ID у .env або скористайтеся швидкою вставкою (Ctrl+V).',
+          'Instagram не віддає перегляди автоматично без підключеного бізнес-доступу. Ви можете порахувати всі перегляди за 5 секунд зі скопійованої сторінки.',
         fallbackRecommended: true,
       });
     }
