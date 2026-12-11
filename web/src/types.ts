@@ -2,6 +2,32 @@ export type Platform = 'tiktok' | 'youtube' | 'instagram' | 'facebook';
 export type SnapshotSource = 'auto' | 'fallback' | 'manual';
 export type AdapterProvider = 'youtube-api' | 'yt-dlp' | 'meta-graph-api';
 
+export const FOLDER_COLORS = [
+  'blue',
+  'teal',
+  'violet',
+  'orange',
+  'red',
+  'green',
+  'gray',
+] as const;
+export type FolderColor = (typeof FOLDER_COLORS)[number];
+
+export interface Folder {
+  id: number;
+  name: string;
+  color: FolderColor;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FolderSummary {
+  folder: Folder;
+  accountCount: number;
+  totalViews: number;
+  videoCount: number;
+}
+
 export interface TopVideoSummary {
   views: number;
   title: string | null;
@@ -19,6 +45,7 @@ export interface Account {
   name: string;
   platform: Platform;
   url: string;
+  folderId: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -54,6 +81,7 @@ export interface AccountOverview {
 
 export interface DashboardSummary {
   accounts: AccountOverview[];
+  folders: FolderSummary[];
   totalAccounts: number;
   globalTotalViews: number;
   globalVideoCount: number;

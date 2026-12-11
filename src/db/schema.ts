@@ -1,19 +1,32 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+interface PragmaColumnRow {
+  name: string;
+}
+
 /**
- * Initializes the SQLite database schema (`accounts`, `snapshots`, `videos`)
- * and enables foreign keys & WAL mode.
+ * Initializes the SQLite database schema (`folders`, `accounts`, `snapshots`, `videos`),
+ * runs safe column migrations on existing databases, and enables foreign keys & WAL mode.
  */
 export function initializeSchema(db: DatabaseSync): void {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA journal_mode = WAL;');
 
   db.exec(`
+    CREATE TABLE IF NOT EXISTS folders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      color TEXT NOT NULL DEFAULT 'blue',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS accounts (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
       platform TEXT NOT NULL CHECK (platform IN ('tiktok', 'youtube', 'instagram', 'facebook')),
       url TEXT NOT NULL,
+      folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -41,6 +54,22 @@ export function initializeSchema(db: DatabaseSync): void {
       views INTEGER NOT NULL,
       is_pinned INTEGER NOT NULL DEFAULT 0
     );
+  `);
+
+  // Safe migration for databases created in v1.0.0 before `folder_id` existed:
+  const accountColumns = db
+    .prepare('PRAGMA table_info(accounts)')
+    .all() as unknown as PragmaColumnRow[];
+  const hasFolderId = accountColumns.some((col) => col.name === 'folder_id');
+  if (!hasFolderId) {
+    db.exec(
+      'ALTER TABLE accounts ADD COLUMN folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL;',
+    );
+  }
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_accounts_folder
+      ON accounts(folder_id);
 
     CREATE INDEX IF NOT EXISTS idx_snapshots_account_scanned
       ON snapshots(account_id, scanned_at DESC, id DESC);

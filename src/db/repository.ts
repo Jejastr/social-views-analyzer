@@ -8,26 +8,41 @@ import {
   detectPlatformFromUrl,
 } from '../core/calculateMetrics.js';
 import {
+  FOLDER_COLORS,
   PLATFORMS,
   SNAPSHOT_SOURCES,
   type Account,
   type AccountOverview,
   type CreateAccountInput,
+  type CreateFolderInput,
   type CreateSnapshotInput,
   type DashboardSummary,
+  type Folder,
+  type FolderColor,
+  type FolderSummary,
   type Platform,
   type SnapshotRecord,
   type SnapshotSource,
   type StoredVideoRecord,
   type UpdateAccountInput,
+  type UpdateFolderInput,
 } from '../core/types.js';
 import { initializeSchema } from './schema.js';
+
+interface FolderRow {
+  id: number;
+  name: string;
+  color: string;
+  created_at: string;
+  updated_at: string;
+}
 
 interface AccountRow {
   id: number;
   name: string;
   platform: string;
   url: string;
+  folder_id: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -64,6 +79,21 @@ function isValidSnapshotSource(value: string): value is SnapshotSource {
   return (SNAPSHOT_SOURCES as readonly string[]).includes(value);
 }
 
+function isValidFolderColor(value: string): value is FolderColor {
+  return (FOLDER_COLORS as readonly string[]).includes(value);
+}
+
+function mapFolderRow(row: FolderRow): Folder {
+  const color: FolderColor = isValidFolderColor(row.color) ? row.color : 'blue';
+  return {
+    id: Number(row.id),
+    name: row.name,
+    color,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 function mapAccountRow(row: AccountRow): Account {
   if (!isValidPlatform(row.platform)) {
     throw new Error(`Unexpected platform stored in database: ${row.platform}`);
@@ -73,6 +103,7 @@ function mapAccountRow(row: AccountRow): Account {
     name: row.name,
     platform: row.platform,
     url: row.url,
+    folderId: row.folder_id === null ? null : Number(row.folder_id),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -129,6 +160,83 @@ export class AnalyticsRepository {
     this.db.close();
   }
 
+  public createFolder(input: CreateFolderInput): Folder {
+    const name = input.name.trim();
+    if (name.length === 0) {
+      throw new Error('Folder name must not be empty.');
+    }
+
+    const color: FolderColor = input.color ?? 'blue';
+    if (!isValidFolderColor(color)) {
+      throw new Error(`Unsupported folder color: ${String(color)}`);
+    }
+
+    const now = new Date().toISOString();
+    const stmt = this.db.prepare(`
+      INSERT INTO folders (name, color, created_at, updated_at)
+      VALUES (?, ?, ?, ?)
+    `);
+    const result = stmt.run(name, color, now, now);
+    const insertedId = Number(result.lastInsertRowid);
+    const created = this.getFolderById(insertedId);
+    if (created === null) {
+      throw new Error('Failed to retrieve newly created folder.');
+    }
+    return created;
+  }
+
+  public getFolderById(id: number): Folder | null {
+    const stmt = this.db.prepare(`
+      SELECT id, name, color, created_at, updated_at
+      FROM folders
+      WHERE id = ?
+    `);
+    const row = stmt.get(id) as FolderRow | undefined;
+    return row ? mapFolderRow(row) : null;
+  }
+
+  public listFolders(): Folder[] {
+    const stmt = this.db.prepare(`
+      SELECT id, name, color, created_at, updated_at
+      FROM folders
+      ORDER BY id ASC
+    `);
+    const rows = stmt.all() as unknown as FolderRow[];
+    return rows.map(mapFolderRow);
+  }
+
+  public updateFolder(id: number, input: UpdateFolderInput): Folder | null {
+    const existing = this.getFolderById(id);
+    if (existing === null) {
+      return null;
+    }
+
+    const name = input.name !== undefined ? input.name.trim() : existing.name;
+    if (name.length === 0) {
+      throw new Error('Folder name must not be empty.');
+    }
+
+    const color = input.color ?? existing.color;
+    if (!isValidFolderColor(color)) {
+      throw new Error(`Unsupported folder color: ${String(color)}`);
+    }
+
+    const now = new Date().toISOString();
+    const stmt = this.db.prepare(`
+      UPDATE folders
+      SET name = ?, color = ?, updated_at = ?
+      WHERE id = ?
+    `);
+    stmt.run(name, color, now, id);
+    return this.getFolderById(id);
+  }
+
+  public deleteFolder(id: number): boolean {
+    const stmt = this.db.prepare('DELETE FROM folders WHERE id = ?');
+    const result = stmt.run(id);
+    return Number(result.changes) > 0;
+  }
+
   public createAccount(input: CreateAccountInput): Account {
     const name = input.name.trim();
     const url = input.url.trim();
@@ -147,12 +255,17 @@ export class AnalyticsRepository {
       );
     }
 
+    const folderId = input.folderId ?? null;
+    if (folderId !== null && this.getFolderById(folderId) === null) {
+      throw new Error(`Folder with id ${String(folderId)} does not exist.`);
+    }
+
     const now = new Date().toISOString();
     const stmt = this.db.prepare(`
-      INSERT INTO accounts (name, platform, url, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO accounts (name, platform, url, folder_id, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
     `);
-    const result = stmt.run(name, platform, url, now, now);
+    const result = stmt.run(name, platform, url, folderId, now, now);
     const insertedId = Number(result.lastInsertRowid);
 
     const created = this.getAccountById(insertedId);
@@ -164,7 +277,7 @@ export class AnalyticsRepository {
 
   public getAccountById(id: number): Account | null {
     const stmt = this.db.prepare(`
-      SELECT id, name, platform, url, created_at, updated_at
+      SELECT id, name, platform, url, folder_id, created_at, updated_at
       FROM accounts
       WHERE id = ?
     `);
@@ -174,7 +287,7 @@ export class AnalyticsRepository {
 
   public listAccounts(): Account[] {
     const stmt = this.db.prepare(`
-      SELECT id, name, platform, url, created_at, updated_at
+      SELECT id, name, platform, url, folder_id, created_at, updated_at
       FROM accounts
       ORDER BY id ASC
     `);
@@ -211,13 +324,19 @@ export class AnalyticsRepository {
       }
     }
 
+    const folderId =
+      input.folderId !== undefined ? input.folderId : existing.folderId;
+    if (folderId !== null && this.getFolderById(folderId) === null) {
+      throw new Error(`Folder with id ${String(folderId)} does not exist.`);
+    }
+
     const now = new Date().toISOString();
     const stmt = this.db.prepare(`
       UPDATE accounts
-      SET name = ?, platform = ?, url = ?, updated_at = ?
+      SET name = ?, platform = ?, url = ?, folder_id = ?, updated_at = ?
       WHERE id = ?
     `);
-    stmt.run(name, platform, url, now, id);
+    stmt.run(name, platform, url, folderId, now, id);
 
     return this.getAccountById(id);
   }
@@ -441,21 +560,61 @@ export class AnalyticsRepository {
 
   public getDashboardSummary(): DashboardSummary {
     const overviews = this.listAccountOverviews();
+    const folders = this.listFolders();
     let globalTotalViews = 0;
     let globalVideoCount = 0;
 
+    const folderStatsMap = new Map<
+      number,
+      { accountCount: number; totalViews: number; videoCount: number }
+    >();
+    for (const folder of folders) {
+      folderStatsMap.set(folder.id, {
+        accountCount: 0,
+        totalViews: 0,
+        videoCount: 0,
+      });
+    }
+
     for (const overview of overviews) {
-      if (overview.latestSnapshot !== null) {
-        globalTotalViews += overview.latestSnapshot.totalViews;
-        globalVideoCount += overview.latestSnapshot.videoCount;
+      const snap = overview.latestSnapshot;
+      if (snap !== null) {
+        globalTotalViews += snap.totalViews;
+        globalVideoCount += snap.videoCount;
+      }
+
+      if (overview.account.folderId !== null) {
+        const stat = folderStatsMap.get(overview.account.folderId);
+        if (stat) {
+          stat.accountCount += 1;
+          if (snap !== null) {
+            stat.totalViews += snap.totalViews;
+            stat.videoCount += snap.videoCount;
+          }
+        }
       }
     }
+
+    const folderSummaries: FolderSummary[] = folders.map((folder) => {
+      const stat = folderStatsMap.get(folder.id) ?? {
+        accountCount: 0,
+        totalViews: 0,
+        videoCount: 0,
+      };
+      return {
+        folder,
+        accountCount: stat.accountCount,
+        totalViews: stat.totalViews,
+        videoCount: stat.videoCount,
+      };
+    });
 
     const globalAverageViews =
       globalVideoCount === 0 ? 0 : Math.round(globalTotalViews / globalVideoCount);
 
     return {
       accounts: overviews,
+      folders: folderSummaries,
       totalAccounts: overviews.length,
       globalTotalViews,
       globalVideoCount,

@@ -1,130 +1,150 @@
-import { useCallback, useEffect, useState } from 'react';
+import {
+  ActionIcon,
+  Burger,
+  Button,
+  Group,
+  SegmentedControl,
+  Text,
+  ThemeIcon,
+  Tooltip,
+  useComputedColorScheme,
+  useMantineColorScheme,
+} from '@mantine/core';
+import {
+  BarChart3,
+  LayoutGrid,
+  Moon,
+  Plus,
+  RefreshCw,
+  Sun,
+  TableProperties,
+} from 'lucide-react';
+
+export type ViewMode = 'cards' | 'table';
 
 export interface DashboardHeaderProps {
+  navOpened: boolean;
+  onToggleNav: () => void;
+  viewMode: ViewMode;
+  onChangeViewMode: (mode: ViewMode) => void;
   onAddAccount: () => void;
-  onRefreshAll: () => void;
+  onRefreshScope: () => void;
   isBusy: boolean;
-  hasAccounts: boolean;
-}
-
-type ThemeScheme = 'light' | 'dark';
-
-function getSystemScheme(): ThemeScheme {
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-function getStoredOverride(): ThemeScheme | null {
-  try {
-    const stored = localStorage.getItem('color-scheme');
-    return stored === 'light' || stored === 'dark' ? stored : null;
-  } catch {
-    return null;
-  }
-}
-
-function syncMetaColorScheme(value: string): void {
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
-  if (meta) {
-    meta.content = value;
-  }
+  hasAccountsInScope: boolean;
 }
 
 export function DashboardHeader({
+  navOpened,
+  onToggleNav,
+  viewMode,
+  onChangeViewMode,
   onAddAccount,
-  onRefreshAll,
+  onRefreshScope,
   isBusy,
-  hasAccounts,
+  hasAccountsInScope,
 }: DashboardHeaderProps) {
-  const [renderedScheme, setRenderedScheme] = useState<ThemeScheme>(() => {
-    return getStoredOverride() ?? getSystemScheme();
+  const { setColorScheme } = useMantineColorScheme();
+  const computedColorScheme = useComputedColorScheme('dark', {
+    getInitialValueInEffect: true,
   });
 
-  useEffect(() => {
-    const mql = window.matchMedia('(prefers-color-scheme: dark)');
-    const handleSystemChange = (): void => {
-      const override = getStoredOverride();
-      setRenderedScheme(override ?? (mql.matches ? 'dark' : 'light'));
-    };
-
-    const handleStorage = (event: StorageEvent): void => {
-      if (event.key === 'color-scheme' || event.key === null) {
-        const override = getStoredOverride();
-        syncMetaColorScheme(override ?? 'light dark');
-        setRenderedScheme(override ?? getSystemScheme());
-      }
-    };
-
-    mql.addEventListener('change', handleSystemChange);
-    window.addEventListener('storage', handleStorage);
-    return () => {
-      mql.removeEventListener('change', handleSystemChange);
-      window.removeEventListener('storage', handleStorage);
-    };
-  }, []);
-
-  const handleToggleTheme = useCallback(() => {
-    const current = getStoredOverride() ?? getSystemScheme();
-    const target: ThemeScheme = current === 'dark' ? 'light' : 'dark';
-    const system = getSystemScheme();
-
-    try {
-      if (target === system) {
-        localStorage.removeItem('color-scheme');
-        syncMetaColorScheme('light dark');
-      } else {
-        localStorage.setItem('color-scheme', target);
-        syncMetaColorScheme(target);
-      }
-    } catch {
-      syncMetaColorScheme(target);
-    }
-
-    setRenderedScheme(target);
-  }, []);
+  const handleToggleTheme = (): void => {
+    setColorScheme(computedColorScheme === 'dark' ? 'light' : 'dark');
+  };
 
   return (
-    <header className="dashboard-header">
-      <div className="brand-group">
-        <img src="/icon.svg" alt="" className="brand-logo" width={42} height={42} />
+    <Group h="100%" px="md" justify="space-between" wrap="nowrap">
+      <Group gap="sm" wrap="nowrap">
+        <Burger
+          opened={navOpened}
+          onClick={onToggleNav}
+          hiddenFrom="sm"
+          size="sm"
+          aria-label="Відкрити меню папок"
+        />
+        <ThemeIcon size={36} radius="md" variant="filled" color="blue">
+          <BarChart3 size={20} strokeWidth={2} />
+        </ThemeIcon>
         <div>
-          <h1 className="brand-title">Підрахунок переглядів</h1>
-          <p className="brand-subtitle">
-            Автоматична сума переглядів ваших відео у TikTok, YouTube, Instagram та Facebook
-          </p>
+          <Text fw={700} size="md" lh={1.2}>
+            Підрахунок переглядів
+          </Text>
+          <Text size="xs" c="dimmed" visibleFrom="md">
+            TikTok • YouTube Shorts • Instagram Reels • Facebook Reels
+          </Text>
         </div>
-      </div>
+      </Group>
 
-      <div className="header-actions">
-        <button
-          type="button"
-          className="btn"
-          onClick={handleToggleTheme}
-          title="Змінити вигляд: світла або темна тема"
-        >
-          {renderedScheme === 'dark' ? '☀️ Світла тема' : '🌙 Темна тема'}
-        </button>
+      <Group gap="xs" wrap="nowrap">
+        <SegmentedControl
+          size="xs"
+          value={viewMode}
+          onChange={(val) => onChangeViewMode(val as ViewMode)}
+          visibleFrom="xs"
+          data={[
+            {
+              value: 'cards',
+              label: (
+                <Group gap={6} wrap="nowrap">
+                  <LayoutGrid size={14} />
+                  <span>Картки</span>
+                </Group>
+              ),
+            },
+            {
+              value: 'table',
+              label: (
+                <Group gap={6} wrap="nowrap">
+                  <TableProperties size={14} />
+                  <span>Таблиця</span>
+                </Group>
+              ),
+            },
+          ]}
+        />
 
-        {hasAccounts && (
-          <button
-            type="button"
-            className="btn"
-            onClick={onRefreshAll}
-            disabled={isBusy}
-            title="Заново порахувати перегляди для всіх доданих сторінок"
+        {hasAccountsInScope && (
+          <Button
+            variant="default"
+            size="xs"
+            leftSection={<RefreshCw size={14} />}
+            onClick={onRefreshScope}
+            loading={isBusy}
           >
-            🔄 Перерахувати всі
-          </button>
+            Перерахувати
+          </Button>
         )}
 
-        <button
-          type="button"
-          className="btn btn-primary"
+        <Button
+          size="xs"
+          leftSection={<Plus size={15} />}
           onClick={onAddAccount}
           disabled={isBusy}
         >
-          + Додати сторінку
-        </button>
-      </div>
-    </header>
+          Додати сторінку
+        </Button>
+
+        <Tooltip
+          label={
+            computedColorScheme === 'dark'
+              ? 'Увімкнути світлу тему'
+              : 'Увімкнути темну тему'
+          }
+        >
+          <ActionIcon
+            variant="default"
+            size="lg"
+            onClick={handleToggleTheme}
+            aria-label="Перемкнути тему оформлення"
+          >
+            {computedColorScheme === 'dark' ? (
+              <Sun size={16} />
+            ) : (
+              <Moon size={16} />
+            )}
+          </ActionIcon>
+        </Tooltip>
+      </Group>
+    </Group>
   );
 }

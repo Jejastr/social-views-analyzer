@@ -1,8 +1,19 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Group,
+  List,
+  Modal,
+  Stack,
+  Text,
+  Textarea,
+} from '@mantine/core';
+import { Info } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 
 import type { Account } from '../types';
 import { PLATFORM_LABELS } from '../utils/format';
-import { useModalDialog } from '../utils/useModalDialog';
 
 export interface FallbackPasteDialogProps {
   isOpen: boolean;
@@ -20,17 +31,10 @@ export function FallbackPasteDialog({
   onClose,
   onSubmit,
 }: FallbackPasteDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const titleId = useId();
-  const textareaId = useId();
-  const checkboxId = useId();
-
   const [rawText, setRawText] = useState('');
   const [excludePinned, setExcludePinned] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  useModalDialog(dialogRef, isOpen, onClose);
 
   useEffect(() => {
     if (isOpen) {
@@ -50,7 +54,7 @@ export function FallbackPasteDialog({
     setIsSubmitting(true);
     try {
       await onSubmit(account.id, { rawText, excludePinned });
-      dialogRef.current?.close();
+      onClose();
     } catch (error) {
       setErrorMessage(
         error instanceof Error
@@ -63,89 +67,70 @@ export function FallbackPasteDialog({
   };
 
   return (
-    <dialog ref={dialogRef} closedby="any" aria-labelledby={titleId}>
-      <div className="dialog-header">
-        <h1 id={titleId} className="dialog-title">
+    <Modal
+      opened={isOpen}
+      onClose={onClose}
+      centered
+      size="lg"
+      title={
+        <Text fw={700} size="md">
           Підрахунок зі скопійованої сторінки{account ? ` — ${account.name}` : ''}
-        </h1>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => dialogRef.current?.close()}
-          aria-label="Закрити вікно"
-        >
-          ✕
-        </button>
-      </div>
-
+        </Text>
+      }
+    >
       <form onSubmit={(e) => void handleSubmit(e)}>
-        <div className="dialog-body">
-          <div className="hint-box">
-            <strong>Якщо соцмережа просить вхід, порахуйте за 5 секунд:</strong>
-            <ol style={{ margin: '0.45rem 0 0', paddingInlineStart: '1.2rem' }}>
-              <li>
+        <Stack gap="md">
+          <Alert variant="light" color="blue" icon={<Info size={16} />}>
+            <Text size="xs" fw={600} mb={4}>
+              Якщо соцмережа просить вхід, порахуйте перегляди за 5 секунд:
+            </Text>
+            <List type="ordered" size="xs" spacing={2}>
+              <List.Item>
                 Відкрийте свою сторінку з відео{' '}
                 {account ? `(${PLATFORM_LABELS[account.platform]})` : ''} у браузері.
-              </li>
-              <li>
-                Натисніть на клавіатурі <code>Ctrl + A</code> (виділити все), а потім{' '}
-                <code>Ctrl + C</code> (скопіювати).
-              </li>
-              <li>
-                Клікніть у поле нижче й натисніть <code>Ctrl + V</code> — програма сама
-                відбере тільки перегляди відео та порахує суму.
-              </li>
-            </ol>
-          </div>
+              </List.Item>
+              <List.Item>
+                Натисніть <b>Ctrl + A</b> (виділити все), а потім <b>Ctrl + C</b>{' '}
+                (скопіювати).
+              </List.Item>
+              <List.Item>
+                Вставте текст у поле нижче (<b>Ctrl + V</b>) — програма сама відбере
+                лише перегляди відео та порахує суму.
+              </List.Item>
+            </List>
+          </Alert>
 
-          <div className="form-field">
-            <label htmlFor={textareaId}>Вставте сюди скопійований текст сторінки</label>
-            <textarea
-              id={textareaId}
-              name="rawText"
-              className="textarea"
-              required
-              autoFocus
-              placeholder="Натисніть Ctrl + V, щоб вставити скопійовану сторінку (або просто впишіть числа переглядів через пробіл чи з нового рядка: 12,5 тис., 4 320, 1,2 млн)"
-              value={rawText}
-              onChange={(e) => setRawText(e.target.value)}
-            />
-          </div>
+          <Textarea
+            label="Скопійований текст сторінки"
+            name="rawText"
+            required
+            data-autofocus
+            minRows={6}
+            maxRows={12}
+            autosize
+            placeholder="Натисніть Ctrl + V сюди..."
+            value={rawText}
+            onChange={(e) => setRawText(e.currentTarget.value)}
+            error={errorMessage}
+          />
 
-          <div className="checkbox-row">
-            <input
-              id={checkboxId}
-              name="excludePinned"
-              type="checkbox"
-              checked={excludePinned}
-              onChange={(e) => setExcludePinned(e.target.checked)}
-            />
-            <label htmlFor={checkboxId}>
-              Не додавати закріплені відео до загальної суми
-            </label>
-          </div>
+          <Checkbox
+            name="excludePinned"
+            label="Не додавати закріплені відео до загальної суми"
+            checked={excludePinned}
+            onChange={(e) => setExcludePinned(e.currentTarget.checked)}
+          />
 
-          {errorMessage && (
-            <p className="error-text" role="alert">
-              {errorMessage}
-            </p>
-          )}
-        </div>
-
-        <div className="dialog-footer">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => dialogRef.current?.close()}
-            disabled={isSubmitting}
-          >
-            Скасувати
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
-            {isSubmitting ? 'Рахуємо...' : 'Порахувати перегляди'}
-          </button>
-        </div>
+          <Group justify="flex-end" mt="xs">
+            <Button variant="default" onClick={onClose} disabled={isSubmitting}>
+              Скасувати
+            </Button>
+            <Button type="submit" loading={isSubmitting}>
+              Порахувати перегляди
+            </Button>
+          </Group>
+        </Stack>
       </form>
-    </dialog>
+    </Modal>
   );
 }
