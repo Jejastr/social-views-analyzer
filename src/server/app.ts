@@ -1,0 +1,442 @@
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyInstance } from 'fastify';
+
+import {
+  createDefaultAdapterRegistry,
+  type AdapterRegistry,
+} from '../adapters/adapterRegistry.js';
+import { AccountScannerService } from '../adapters/scannerService.js';
+import { PlatformAdapterError } from '../adapters/types.js';
+import {
+  PLATFORMS,
+  type CreateAccountInput,
+  type Platform,
+  type UpdateAccountInput,
+} from '../core/types.js';
+import { AnalyticsRepository } from '../db/repository.js';
+
+export interface BuildServerOptions {
+  repository?: AnalyticsRepository;
+  registry?: AdapterRegistry;
+  scannerService?: AccountScannerService;
+  dbPath?: string;
+  staticDir?: string;
+  logger?: boolean;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isValidPlatform(value: unknown): value is Platform {
+  return typeof value === 'string' && (PLATFORMS as readonly string[]).includes(value);
+}
+
+function parsePositiveId(raw: unknown): number | null {
+  const num = typeof raw === 'string' ? Number(raw) : typeof raw === 'number' ? raw : Number.NaN;
+  if (!Number.isInteger(num) || num < 1) {
+    return null;
+  }
+  return num;
+}
+
+function translateAccountValidationError(error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  if (/name/i.test(message)) {
+    return 'Вкажіть назву (підпис) акаунта.';
+  }
+  if (/url/i.test(message) && /empty/i.test(message)) {
+    return 'Вкажіть посилання на профіль акаунта.';
+  }
+  if (/platform/i.test(message)) {
+    return 'Не вдалося визначити соцмережу з посилання. Підтримуються TikTok, YouTube, Instagram та Facebook (або оберіть платформу вручну).';
+  }
+  return 'Перевірте правильність введених даних акаунта.';
+}
+
+export async function buildServer(
+  options: BuildServerOptions = {},
+): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: options.logger ?? false,
+  });
+
+  const ownsRepository = options.repository === undefined;
+  const repository =
+    options.repository ??
+    new AnalyticsRepository(options.dbPath ?? './data/analytics.db');
+  const registry = options.registry ?? createDefaultAdapterRegistry();
+  const scanner =
+    options.scannerService ?? new AccountScannerService(repository, registry);
+
+  if (ownsRepository) {
+    app.addHook('onClose', async () => {
+      repository.close();
+    });
+  }
+
+  app.get('/api/health', async () => ({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+  }));
+
+  app.get('/api/dashboard', async () => repository.getDashboardSummary());
+
+  app.get('/api/accounts', async () => repository.listAccounts());
+
+  app.post('/api/accounts', async (request, reply) => {
+    if (!isRecord(request.body)) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Тіло запиту має бути JSON-об’єктом.',
+        },
+      });
+    }
+
+    const rawName = request.body.name;
+    const rawUrl = request.body.url;
+    const rawPlatform = request.body.platform;
+
+    if (typeof rawName !== 'string' || typeof rawUrl !== 'string') {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Поля "name" та "url" є обов’язковими.',
+        },
+      });
+    }
+
+    if (rawPlatform !== undefined && rawPlatform !== '' && !isValidPlatform(rawPlatform)) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Вказано непідтримувану платформу.',
+        },
+      });
+    }
+
+    const input: CreateAccountInput = {
+      name: rawName,
+      url: rawUrl,
+      ...(isValidPlatform(rawPlatform) ? { platform: rawPlatform } : {}),
+    };
+
+    try {
+      const created = repository.createAccount(input);
+      return reply.code(201).send(created);
+    } catch (error) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: translateAccountValidationError(error),
+        },
+      });
+    }
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/accounts/:id', async (request, reply) => {
+    const id = parsePositiveId(request.params.id);
+    if (id === null) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Некоректний ідентифікатор акаунта.',
+        },
+      });
+    }
+
+    if (!isRecord(request.body)) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Тіло запиту має бути JSON-об’єктом.',
+        },
+      });
+    }
+
+    const updateInput: UpdateAccountInput = {};
+    if (request.body.name !== undefined) {
+      if (typeof request.body.name !== 'string') {
+        return reply.code(400).send({
+          error: { code: 'VALIDATION_ERROR', userMessageUk: 'Некоректна назва акаунта.' },
+        });
+      }
+      updateInput.name = request.body.name;
+    }
+
+    if (request.body.url !== undefined) {
+      if (typeof request.body.url !== 'string') {
+        return reply.code(400).send({
+          error: { code: 'VALIDATION_ERROR', userMessageUk: 'Некоректне посилання.' },
+        });
+      }
+      updateInput.url = request.body.url;
+    }
+
+    if (request.body.platform !== undefined && request.body.platform !== '') {
+      if (!isValidPlatform(request.body.platform)) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk: 'Вказано непідтримувану платформу.',
+          },
+        });
+      }
+      updateInput.platform = request.body.platform;
+    }
+
+    try {
+      const updated = repository.updateAccount(id, updateInput);
+      if (updated === null) {
+        return reply.code(404).send({
+          error: {
+            code: 'NOT_FOUND',
+            userMessageUk: 'Акаунт не знайдено.',
+          },
+        });
+      }
+      return reply.code(200).send(updated);
+    } catch (error) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: translateAccountValidationError(error),
+        },
+      });
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/accounts/:id', async (request, reply) => {
+    const id = parsePositiveId(request.params.id);
+    if (id === null) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Некоректний ідентифікатор акаунта.',
+        },
+      });
+    }
+
+    const deleted = repository.deleteAccount(id);
+    if (!deleted) {
+      return reply.code(404).send({
+        error: {
+          code: 'NOT_FOUND',
+          userMessageUk: 'Акаунт не знайдено.',
+        },
+      });
+    }
+
+    return reply.code(204).send();
+  });
+
+  app.post<{ Params: { id: string } }>(
+    '/api/accounts/:id/scan/auto',
+    async (request, reply) => {
+      const id = parsePositiveId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk: 'Некоректний ідентифікатор акаунта.',
+          },
+        });
+      }
+
+      const account = repository.getAccountById(id);
+      if (account === null) {
+        return reply.code(404).send({
+          error: {
+            code: 'NOT_FOUND',
+            userMessageUk: 'Акаунт не знайдено.',
+          },
+        });
+      }
+
+      try {
+        const result = await scanner.scanAccountAuto(id);
+        return reply.code(200).send(result);
+      } catch (error) {
+        if (error instanceof PlatformAdapterError) {
+          return reply.code(422).send({
+            error: {
+              code: error.code,
+              platform: error.platform,
+              userMessageUk: error.userMessageUk,
+              fallbackRecommended: error.fallbackRecommended,
+            },
+          });
+        }
+        return reply.code(500).send({
+          error: {
+            code: 'INTERNAL_ERROR',
+            userMessageUk:
+              'Сталася внутрішня помилка під час автозбору. Спробуйте швидку вставку (Ctrl+V).',
+            fallbackRecommended: true,
+          },
+        });
+      }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/accounts/:id/scan/fallback',
+    async (request, reply) => {
+      const id = parsePositiveId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk: 'Некоректний ідентифікатор акаунта.',
+          },
+        });
+      }
+
+      const account = repository.getAccountById(id);
+      if (account === null) {
+        return reply.code(404).send({
+          error: {
+            code: 'NOT_FOUND',
+            userMessageUk: 'Акаунт не знайдено.',
+          },
+        });
+      }
+
+      if (!isRecord(request.body) || typeof request.body.rawText !== 'string') {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk: 'Поле "rawText" зі скопійованим текстом є обов’язковим.',
+          },
+        });
+      }
+
+      const excludePinned = request.body.excludePinned === true;
+
+      try {
+        const result = scanner.scanAccountFallback(id, request.body.rawText, {
+          excludePinned,
+        });
+        return reply.code(200).send(result);
+      } catch (error) {
+        if (error instanceof PlatformAdapterError) {
+          return reply.code(422).send({
+            error: {
+              code: error.code,
+              platform: error.platform,
+              userMessageUk: error.userMessageUk,
+              fallbackRecommended: error.fallbackRecommended,
+            },
+          });
+        }
+        return reply.code(500).send({
+          error: {
+            code: 'INTERNAL_ERROR',
+            userMessageUk: 'Сталася помилка під час обробки вставленого тексту.',
+          },
+        });
+      }
+    },
+  );
+
+  app.get<{ Params: { id: string }; Querystring: { limit?: string } }>(
+    '/api/accounts/:id/snapshots',
+    async (request, reply) => {
+      const id = parsePositiveId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk: 'Некоректний ідентифікатор акаунта.',
+          },
+        });
+      }
+
+      const account = repository.getAccountById(id);
+      if (account === null) {
+        return reply.code(404).send({
+          error: {
+            code: 'NOT_FOUND',
+            userMessageUk: 'Акаунт не знайдено.',
+          },
+        });
+      }
+
+      let limit: number | undefined;
+      if (request.query.limit !== undefined) {
+        const parsedLimit = parsePositiveId(request.query.limit);
+        if (parsedLimit !== null) {
+          limit = parsedLimit;
+        }
+      }
+
+      return repository.listSnapshotsByAccount(id, limit);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/api/snapshots/:id/videos',
+    async (request, reply) => {
+      const id = parsePositiveId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk: 'Некоректний ідентифікатор заміру.',
+          },
+        });
+      }
+
+      const snapshot = repository.getSnapshotById(id);
+      if (snapshot === null) {
+        return reply.code(404).send({
+          error: {
+            code: 'NOT_FOUND',
+            userMessageUk: 'Замір не знайдено.',
+          },
+        });
+      }
+
+      return repository.getSnapshotVideos(id);
+    },
+  );
+
+  const staticDir = options.staticDir ?? resolve(process.cwd(), 'web', 'dist');
+  const hasBuiltFrontend = existsSync(join(staticDir, 'index.html'));
+
+  if (hasBuiltFrontend) {
+    await app.register(fastifyStatic, {
+      root: staticDir,
+      prefix: '/',
+      wildcard: false,
+    });
+  }
+
+  app.setNotFoundHandler(async (request, reply) => {
+    if (request.url.startsWith('/api/')) {
+      return reply.code(404).send({
+        error: {
+          code: 'NOT_FOUND',
+          userMessageUk: 'Маршрут API не знайдено.',
+        },
+      });
+    }
+
+    if (hasBuiltFrontend && request.method === 'GET') {
+      return reply.sendFile('index.html');
+    }
+
+    return reply.code(404).send({
+      error: {
+        code: 'FRONTEND_NOT_BUILT',
+        userMessageUk:
+          'Фронтенд ще не зібрано. Виконайте "npm run build" або запустіть dev-сервер "npm run dev:web".',
+      },
+    });
+  });
+
+  return app;
+}
