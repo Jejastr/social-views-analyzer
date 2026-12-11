@@ -46,6 +46,7 @@
 ## 5. Поточний статус проєкту
 - **Завершено:**
   - Етап 0 — Пам'ять проєкту, специфікація (`docs/SPEC.md`), правила та скіли, локальний Git.
-  - Етап 1 (`feat/core-engine`) — Реалізовано парсер переглядів (UA/EN), fallback-парсер тексту сторінок, агрегацію метрик/приросту та SQLite-репозиторій (`node:sqlite`), 25/25 юніт-тестів пройдено, злито в `main`.
-- **Поточна фаза:** Етап 2 (`feat/platform-adapters`) — детальний архітектурний план зафіксовано в `docs/STAGE_2_PLAN.md`.
-- **Наступний крок:** Реалізувати Етап 2 (`feat/platform-adapters`) на моделі **Carbon** згідно з `docs/STAGE_2_PLAN.md` та скілом `feature-delivery`.
+  - Етап 1 (`feat/core-engine`) — Парсер переглядів (UA/EN), fallback-парсер тексту сторінок, агрегація метрик/приросту та SQLite-репозиторій (`node:sqlite`), 25/25 тестів, злито в `main`.
+  - Етап 2 (`feat/platform-adapters`) — Усі 4 адаптери (`YouTubeAdapter`, `TikTokAdapter`, `InstagramAdapter`, `FacebookAdapter`), `YtDlpRunner`, `AdapterRegistry`, `AccountScannerService`, `.env.example`, 45/45 тестів, злито в `main`.
+- **Поточна фаза:** Етап 3 (`feat/web-ui`) — детальний архітектурний план зафіксовано в `docs/STAGE_3_PLAN.md`.
+- **Наступний крок:** Реалізувати Етап 3 (`feat/web-ui`) на моделі **Carbon** згідно з `docs/STAGE_3_PLAN.md`, `GEMINI.md` та скілами `feature-delivery` і `modern-web-guidance`.
