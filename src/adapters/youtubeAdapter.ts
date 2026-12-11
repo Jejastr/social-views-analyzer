@@ -1,0 +1,445 @@
+import { detectPlatformFromUrl } from '../core/calculateMetrics.js';
+import type { VideoEntry } from '../core/types.js';
+import {
+  PlatformAdapterError,
+  type AdapterFetchResult,
+  type FetchLike,
+  type PlatformAdapter,
+} from './types.js';
+import { YtDlpRunner } from './ytDlpRunner.js';
+
+export interface YouTubeAdapterOptions {
+  youtubeApiKey?: string;
+  ytDlpRunner?: YtDlpRunner;
+  fetchFn?: FetchLike;
+  maxVideos?: number;
+}
+
+interface ChannelLookup {
+  paramName: 'forHandle' | 'id' | 'forUsername';
+  paramValue: string;
+}
+
+const ISO_DURATION_REGEX =
+  /^P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i;
+
+const MAX_SHORT_DURATION_SECONDS = 180;
+const DEFAULT_MAX_VIDEOS = 200;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Parses an ISO-8601 duration string (e.g. "PT1M30S", "PT45S") into seconds.
+ */
+export function parseIso8601DurationSeconds(iso: string): number | null {
+  const match = ISO_DURATION_REGEX.exec(iso.trim());
+  if (!match) {
+    return null;
+  }
+
+  const days = match[1] ? Number(match[1]) : 0;
+  const hours = match[2] ? Number(match[2]) : 0;
+  const minutes = match[3] ? Number(match[3]) : 0;
+  const seconds = match[4] ? Number(match[4]) : 0;
+
+  if (
+    match[1] === undefined &&
+    match[2] === undefined &&
+    match[3] === undefined &&
+    match[4] === undefined
+  ) {
+    return null;
+  }
+
+  return days * 86_400 + hours * 3_600 + minutes * 60 + seconds;
+}
+
+/**
+ * Normalizes a YouTube channel URL so that channel home URLs point directly to `/shorts`.
+ */
+export function normalizeYouTubeShortsUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (detectPlatformFromUrl(trimmed) !== 'youtube') {
+    throw new PlatformAdapterError({
+      code: 'UNSUPPORTED_URL',
+      platform: 'youtube',
+      message: `URL is not a valid YouTube URL: "${rawUrl}"`,
+      userMessageUk: 'Вказане посилання не належить до YouTube.',
+      fallbackRecommended: false,
+    });
+  }
+
+  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const urlObj = new URL(withProtocol);
+
+  if (urlObj.hostname.toLowerCase() === 'youtu.be') {
+    return urlObj.toString();
+  }
+
+  const cleanPath = urlObj.pathname.replace(/\/+$/, '');
+
+  if (
+    cleanPath === '/watch' ||
+    cleanPath === '/playlist' ||
+    cleanPath.startsWith('/shorts/')
+  ) {
+    urlObj.pathname = cleanPath;
+    return urlObj.toString();
+  }
+
+  const segments = cleanPath.split('/').filter((segment) => segment.length > 0);
+  const first = segments[0];
+  const second = segments[1];
+  const third = segments[2];
+
+  if (first?.startsWith('@')) {
+    if (second === undefined || second.toLowerCase() === 'featured') {
+      return `${urlObj.origin}/${first}/shorts`;
+    }
+    if (second.toLowerCase() === 'shorts') {
+      return `${urlObj.origin}/${first}/shorts`;
+    }
+  }
+
+  if (
+    (first === 'channel' || first === 'c' || first === 'user') &&
+    second !== undefined
+  ) {
+    if (third === undefined || third.toLowerCase() === 'featured') {
+      return `${urlObj.origin}/${first}/${second}/shorts`;
+    }
+    if (third.toLowerCase() === 'shorts') {
+      return `${urlObj.origin}/${first}/${second}/shorts`;
+    }
+  }
+
+  urlObj.pathname = cleanPath || '/';
+  return urlObj.toString();
+}
+
+function extractChannelLookup(urlObj: URL): ChannelLookup | null {
+  const segments = urlObj.pathname
+    .split('/')
+    .filter((segment) => segment.length > 0);
+  const first = segments[0];
+  const second = segments[1];
+
+  if (first !== undefined && first.startsWith('@') && first.length > 1) {
+    return { paramName: 'forHandle', paramValue: decodeURIComponent(first) };
+  }
+  if (first === 'channel' && second !== undefined) {
+    return { paramName: 'id', paramValue: decodeURIComponent(second) };
+  }
+  if (first === 'user' && second !== undefined) {
+    return { paramName: 'forUsername', paramValue: decodeURIComponent(second) };
+  }
+  return null;
+}
+
+async function fetchYouTubeJson(
+  fetchFn: FetchLike,
+  endpointUrl: string,
+): Promise<Record<string, unknown>> {
+  let response: Response;
+  try {
+    response = await fetchFn(endpointUrl, {
+      headers: { Accept: 'application/json' },
+    });
+  } catch (error) {
+    throw new PlatformAdapterError({
+      code: 'NETWORK_ERROR',
+      platform: 'youtube',
+      message: 'Network request to YouTube Data API failed.',
+      userMessageUk:
+        'Не вдалося підключитися до YouTube Data API. Перевірте інтернет або використайте швидку вставку (Ctrl+V).',
+      fallbackRecommended: true,
+      cause: error,
+    });
+  }
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch (error) {
+    throw new PlatformAdapterError({
+      code: 'PARSE_ERROR',
+      platform: 'youtube',
+      message: 'Failed to parse JSON response from YouTube Data API.',
+      userMessageUk: 'Отримано некоректну відповідь від YouTube Data API.',
+      fallbackRecommended: true,
+      cause: error,
+    });
+  }
+
+  if (!response.ok) {
+    const errorObj = isRecord(body) && isRecord(body.error) ? body.error : undefined;
+    const message =
+      typeof errorObj?.message === 'string'
+        ? errorObj.message
+        : `HTTP ${String(response.status)}`;
+    const lowerMessage = message.toLowerCase();
+
+    if (
+      response.status === 429 ||
+      (response.status === 403 &&
+        (lowerMessage.includes('quota') || lowerMessage.includes('rate limit')))
+    ) {
+      throw new PlatformAdapterError({
+        code: 'RATE_LIMITED',
+        platform: 'youtube',
+        message: `YouTube Data API quota/rate limit exceeded: ${message}`,
+        userMessageUk:
+          'Вичерпано денний ліміт YouTube Data API. Скористайтеся швидкою вставкою (Ctrl+V) або зачекайте оновлення квоти.',
+        fallbackRecommended: true,
+      });
+    }
+
+    if (response.status === 400 || response.status === 401 || response.status === 403) {
+      throw new PlatformAdapterError({
+        code: 'AUTH_REQUIRED',
+        platform: 'youtube',
+        message: `YouTube Data API authentication error: ${message}`,
+        userMessageUk:
+          'Ключ YOUTUBE_API_KEY недійсний або не має доступу до YouTube Data API v3. Перевірте .env або використайте швидку вставку (Ctrl+V).',
+        fallbackRecommended: true,
+      });
+    }
+
+    if (response.status === 404) {
+      throw new PlatformAdapterError({
+        code: 'NOT_FOUND',
+        platform: 'youtube',
+        message: `YouTube resource not found: ${message}`,
+        userMessageUk: 'Канал або плейлист YouTube за цим посиланням не знайдено.',
+        fallbackRecommended: false,
+      });
+    }
+
+    throw new PlatformAdapterError({
+      code: 'NETWORK_ERROR',
+      platform: 'youtube',
+      message: `YouTube Data API error (${String(response.status)}): ${message}`,
+      userMessageUk:
+        'Сталася помилка YouTube Data API. Спробуйте ще раз або скористайтеся швидкою вставкою (Ctrl+V).',
+      fallbackRecommended: true,
+    });
+  }
+
+  if (!isRecord(body)) {
+    throw new PlatformAdapterError({
+      code: 'PARSE_ERROR',
+      platform: 'youtube',
+      message: 'YouTube Data API returned non-object JSON.',
+      userMessageUk: 'Неочікуваний формат відповіді YouTube Data API.',
+      fallbackRecommended: true,
+    });
+  }
+
+  return body;
+}
+
+export class YouTubeAdapter implements PlatformAdapter {
+  public readonly platform = 'youtube' as const;
+
+  private readonly youtubeApiKey: string | undefined;
+  private readonly ytDlpRunner: YtDlpRunner;
+  private readonly fetchFn: FetchLike;
+  private readonly maxVideos: number;
+
+  public constructor(options: YouTubeAdapterOptions = {}) {
+    this.youtubeApiKey = options.youtubeApiKey?.trim() || undefined;
+    this.ytDlpRunner = options.ytDlpRunner ?? new YtDlpRunner();
+    this.fetchFn = options.fetchFn ?? globalThis.fetch;
+    this.maxVideos = options.maxVideos ?? DEFAULT_MAX_VIDEOS;
+  }
+
+  public canHandle(url: string): boolean {
+    return detectPlatformFromUrl(url) === 'youtube';
+  }
+
+  public async fetchVideos(url: string): Promise<AdapterFetchResult> {
+    const normalizedUrl = normalizeYouTubeShortsUrl(url);
+
+    if (this.youtubeApiKey !== undefined) {
+      const lookup = extractChannelLookup(new URL(normalizedUrl));
+      if (lookup !== null) {
+        return this.fetchViaYouTubeApi(lookup, this.youtubeApiKey);
+      }
+    }
+
+    return this.fetchViaYtDlp(normalizedUrl);
+  }
+
+  private async fetchViaYtDlp(normalizedUrl: string): Promise<AdapterFetchResult> {
+    const extracted = await this.ytDlpRunner.extractFlatPlaylist(normalizedUrl, 'youtube');
+    if (extracted.videos.length === 0) {
+      throw new PlatformAdapterError({
+        code: 'NOT_FOUND',
+        platform: 'youtube',
+        message: `No YouTube Shorts found at ${normalizedUrl}`,
+        userMessageUk:
+          'На вкладці Shorts цього каналу не знайдено відео або доступ обмежено. Перевірте посилання або скористайтеся швидкою вставкою (Ctrl+V).',
+        fallbackRecommended: true,
+      });
+    }
+
+    return {
+      platform: 'youtube',
+      source: 'auto',
+      provider: 'yt-dlp',
+      videos: extracted.videos,
+      warnings: extracted.warnings,
+    };
+  }
+
+  private async fetchViaYouTubeApi(
+    lookup: ChannelLookup,
+    apiKey: string,
+  ): Promise<AdapterFetchResult> {
+    const baseUrl = 'https://www.googleapis.com/youtube/v3';
+    const channelEndpoint = `${baseUrl}/channels?part=contentDetails&${lookup.paramName}=${encodeURIComponent(lookup.paramValue)}&key=${encodeURIComponent(apiKey)}`;
+
+    const channelData = await fetchYouTubeJson(this.fetchFn, channelEndpoint);
+    const channelItems = Array.isArray(channelData.items) ? channelData.items : [];
+    const firstChannel = channelItems[0];
+
+    if (!isRecord(firstChannel)) {
+      throw new PlatformAdapterError({
+        code: 'NOT_FOUND',
+        platform: 'youtube',
+        message: `YouTube channel not found for ${lookup.paramName}=${lookup.paramValue}`,
+        userMessageUk: 'YouTube-канал за цим посиланням не знайдено.',
+        fallbackRecommended: false,
+      });
+    }
+
+    const contentDetails = isRecord(firstChannel.contentDetails)
+      ? firstChannel.contentDetails
+      : undefined;
+    const relatedPlaylists =
+      contentDetails && isRecord(contentDetails.relatedPlaylists)
+        ? contentDetails.relatedPlaylists
+        : undefined;
+    const uploadsPlaylistId =
+      typeof relatedPlaylists?.uploads === 'string' ? relatedPlaylists.uploads : undefined;
+
+    if (!uploadsPlaylistId) {
+      throw new PlatformAdapterError({
+        code: 'NOT_FOUND',
+        platform: 'youtube',
+        message: 'Uploads playlist ID is missing on YouTube channel response.',
+        userMessageUk: 'Не вдалося знайти список завантажених відео цього YouTube-каналу.',
+        fallbackRecommended: true,
+      });
+    }
+
+    const videoIds: string[] = [];
+    let nextPageToken: string | undefined;
+
+    while (videoIds.length < this.maxVideos) {
+      const remaining = this.maxVideos - videoIds.length;
+      const pageSize = Math.min(50, remaining);
+      const tokenQuery = nextPageToken
+        ? `&pageToken=${encodeURIComponent(nextPageToken)}`
+        : '';
+      const playlistUrl = `${baseUrl}/playlistItems?part=contentDetails&playlistId=${encodeURIComponent(uploadsPlaylistId)}&maxResults=${String(pageSize)}${tokenQuery}&key=${encodeURIComponent(apiKey)}`;
+
+      const playlistData = await fetchYouTubeJson(this.fetchFn, playlistUrl);
+      const items = Array.isArray(playlistData.items) ? playlistData.items : [];
+
+      for (const item of items) {
+        if (isRecord(item) && isRecord(item.contentDetails)) {
+          const vid = item.contentDetails.videoId;
+          if (typeof vid === 'string' && vid.trim().length > 0) {
+            videoIds.push(vid.trim());
+          }
+        }
+      }
+
+      nextPageToken =
+        typeof playlistData.nextPageToken === 'string' && playlistData.nextPageToken
+          ? playlistData.nextPageToken
+          : undefined;
+
+      if (nextPageToken === undefined || items.length === 0) {
+        break;
+      }
+    }
+
+    if (videoIds.length === 0) {
+      throw new PlatformAdapterError({
+        code: 'NOT_FOUND',
+        platform: 'youtube',
+        message: 'Channel uploads playlist contains zero videos.',
+        userMessageUk: 'На цьому YouTube-каналі ще немає публічних відео.',
+        fallbackRecommended: false,
+      });
+    }
+
+    const videos: VideoEntry[] = [];
+    const warnings: string[] = [];
+
+    for (let offset = 0; offset < videoIds.length; offset += 50) {
+      const batchIds = videoIds.slice(offset, offset + 50);
+      const videosUrl = `${baseUrl}/videos?part=snippet,statistics,contentDetails&id=${encodeURIComponent(batchIds.join(','))}&key=${encodeURIComponent(apiKey)}`;
+      const videosData = await fetchYouTubeJson(this.fetchFn, videosUrl);
+      const items = Array.isArray(videosData.items) ? videosData.items : [];
+
+      for (const item of items) {
+        if (!isRecord(item)) {
+          continue;
+        }
+        const id = typeof item.id === 'string' ? item.id : undefined;
+        const snippet = isRecord(item.snippet) ? item.snippet : undefined;
+        const statistics = isRecord(item.statistics) ? item.statistics : undefined;
+        const itemContent = isRecord(item.contentDetails) ? item.contentDetails : undefined;
+
+        const durationIso =
+          typeof itemContent?.duration === 'string' ? itemContent.duration : '';
+        const durationSeconds = parseIso8601DurationSeconds(durationIso);
+
+        if (
+          durationSeconds === null ||
+          durationSeconds <= 0 ||
+          durationSeconds > MAX_SHORT_DURATION_SECONDS
+        ) {
+          continue;
+        }
+
+        const rawViews = statistics?.viewCount;
+        const parsedViews =
+          typeof rawViews === 'string'
+            ? Number(rawViews)
+            : typeof rawViews === 'number'
+              ? rawViews
+              : Number.NaN;
+
+        if (!Number.isFinite(parsedViews) || parsedViews < 0) {
+          warnings.push(`Відео "${id ?? 'unknown'}" пропущено через відсутність лічильника переглядів.`);
+          continue;
+        }
+
+        const title =
+          typeof snippet?.title === 'string' && snippet.title.trim()
+            ? snippet.title.trim()
+            : undefined;
+
+        videos.push({
+          views: Math.round(parsedViews),
+          ...(id !== undefined ? { externalId: id, url: `https://www.youtube.com/shorts/${id}` } : {}),
+          ...(title !== undefined ? { title } : {}),
+        });
+      }
+    }
+
+    return {
+      platform: 'youtube',
+      source: 'auto',
+      provider: 'youtube-api',
+      videos,
+      warnings,
+    };
+  }
+}
