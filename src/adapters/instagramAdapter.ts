@@ -100,7 +100,7 @@ export async function fetchMetaGraphPage(
         platform,
         message: `Meta Graph API auth error (${String(errCode ?? response.status)}): ${errMessage}`,
         userMessageUk:
-          'Токен META_ACCESS_TOKEN недійсний, прострочений або не має потрібних прав доступу. Оновіть токен у .env або використайте швидку вставкою (Ctrl+V).',
+          'Токен META_ACCESS_TOKEN недійсний, прострочений або не має потрібних прав доступу. Оновіть токен у .env або використайте швидку вставку (Ctrl+V).',
         fallbackRecommended: true,
       });
     }
