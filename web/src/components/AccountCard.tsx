@@ -4,10 +4,10 @@ import {
   formatNumber,
   formatSignedDelta,
   PLATFORM_LABELS,
-  SOURCE_LABELS,
 } from '../utils/format';
 
 export interface CardFallbackNotice {
+  code: string;
   message: string;
   fallbackRecommended: boolean;
 }
@@ -15,8 +15,10 @@ export interface CardFallbackNotice {
 export interface AccountCardProps {
   overview: AccountOverview;
   isScanning: boolean;
+  isInstallingYtDlp: boolean;
   notice?: CardFallbackNotice;
   onAutoScan: (account: Account) => void;
+  onInstallYtDlpAndScan: (account: Account) => void;
   onOpenFallback: (account: Account) => void;
   onOpenHistory: (account: Account) => void;
   onEdit: (account: Account) => void;
@@ -26,19 +28,22 @@ export interface AccountCardProps {
 export function AccountCard({
   overview,
   isScanning,
+  isInstallingYtDlp,
   notice,
   onAutoScan,
+  onInstallYtDlpAndScan,
   onOpenFallback,
   onOpenHistory,
   onEdit,
   onDelete,
 }: AccountCardProps) {
   const { account, latestSnapshot, diff } = overview;
+  const isToolMissing = notice?.code === 'TOOL_MISSING';
 
   return (
     <article className="account-card">
       <div className="card-top">
-        <div>
+        <div className="card-info">
           <span className={`platform-badge platform-${account.platform}`}>
             {PLATFORM_LABELS[account.platform]}
           </span>
@@ -58,7 +63,7 @@ export function AccountCard({
           </a>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.35rem' }}>
+        <div className="card-icon-actions">
           <button
             type="button"
             className="btn btn-sm"
@@ -132,28 +137,44 @@ export function AccountCard({
 
           <div className="scan-meta">
             <span>Оновлено: {formatDateTime(latestSnapshot.scannedAt)}</span>
-            <span>{SOURCE_LABELS[latestSnapshot.source]}</span>
           </div>
         </>
       ) : (
         <div className="hint-box">
-          Ще немає жодного заміру. Натисніть «Оновити за URL» або «Швидка вставка».
+          {isScanning
+            ? 'Завантажую відео та рахую перегляди...'
+            : 'Натисніть «Порахувати перегляди», щоб отримати статистику за посиланням.'}
         </div>
       )}
 
       {notice && (
         <div className="fallback-alert" role="status">
           <span>{notice.message}</span>
-          {notice.fallbackRecommended && (
-            <div>
+          {isToolMissing ? (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
-                onClick={() => onOpenFallback(account)}
+                onClick={() => onInstallYtDlpAndScan(account)}
+                disabled={isInstallingYtDlp || isScanning}
               >
-                📋 Відкрити швидку вставку (Ctrl+V)
+                {isInstallingYtDlp
+                  ? '⏳ Встановлюю yt-dlp...'
+                  : '⬇️ Встановити yt-dlp та порахувати'}
               </button>
             </div>
+          ) : (
+            notice.fallbackRecommended && (
+              <div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onOpenFallback(account)}
+                >
+                  Вставити дані зі сторінки
+                </button>
+              </div>
+            )
           )}
         </div>
       )}
@@ -163,28 +184,25 @@ export function AccountCard({
           type="button"
           className="btn btn-sm btn-primary"
           onClick={() => onAutoScan(account)}
-          disabled={isScanning}
+          disabled={isScanning || isInstallingYtDlp}
         >
-          {isScanning ? '⏳ Аналізую...' : '⚡ Оновити за URL'}
+          {isScanning
+            ? '⏳ Рахую...'
+            : latestSnapshot
+              ? '🔄 Перерахувати'
+              : '⚡ Порахувати перегляди'}
         </button>
 
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => onOpenFallback(account)}
-          disabled={isScanning}
-        >
-          📋 Швидка вставка
-        </button>
-
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => onOpenHistory(account)}
-          disabled={isScanning}
-        >
-          📈 Історія
-        </button>
+        {latestSnapshot && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => onOpenHistory(account)}
+            disabled={isScanning}
+          >
+            📈 Історія
+          </button>
+        )}
       </div>
     </article>
   );

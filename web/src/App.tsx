@@ -1,10 +1,19 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 
 import {
   ApiRequestError,
   createAccount,
   deleteAccount,
   fetchDashboard,
+  fetchYtDlpStatus,
+  installYtDlpTool,
   scanAccountAuto,
   scanAccountFallback,
   updateAccount,
@@ -16,7 +25,7 @@ import { FallbackPasteDialog } from './components/FallbackPasteDialog';
 import { GlobalStatsBar } from './components/GlobalStatsBar';
 import { HistoryDialog } from './components/HistoryDialog';
 import type { Account, DashboardSummary, Platform } from './types';
-import { formatNumber } from './utils/format';
+import { deriveAccountNameFromUrl, formatNumber } from './utils/format';
 import { useModalDialog } from './utils/useModalDialog';
 
 const EMPTY_SUMMARY: DashboardSummary = {
@@ -35,6 +44,13 @@ export function App() {
   const [cardNotices, setCardNotices] = useState<
     Readonly<Record<number, CardFallbackNotice>>
   >({});
+
+  const [ytDlpInstalled, setYtDlpInstalled] = useState<boolean | null>(null);
+  const [isInstallingYtDlp, setIsInstallingYtDlp] = useState(false);
+
+  const [quickUrl, setQuickUrl] = useState('');
+  const [quickName, setQuickName] = useState('');
+  const [isQuickAdding, setIsQuickAdding] = useState(false);
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
@@ -67,53 +83,10 @@ export function App() {
 
   useEffect(() => {
     void loadDashboard();
+    fetchYtDlpStatus()
+      .then((res) => setYtDlpInstalled(res.installed))
+      .catch(() => setYtDlpInstalled(null));
   }, [loadDashboard]);
-
-  const handleOpenAdd = useCallback(() => {
-    setEditingAccount(null);
-    setIsFormOpen(true);
-  }, []);
-
-  const handleOpenEdit = useCallback((account: Account) => {
-    setEditingAccount(account);
-    setIsFormOpen(true);
-  }, []);
-
-  const handleCloseForm = useCallback(() => {
-    setIsFormOpen(false);
-  }, []);
-
-  const handleSaveAccount = useCallback(
-    async (input: { name: string; url: string; platform?: Platform }) => {
-      if (editingAccount) {
-        await updateAccount(editingAccount.id, input);
-        setStatusMessage(`Акаунт «${input.name}» оновлено.`);
-      } else {
-        await createAccount(input);
-        setStatusMessage(`Акаунт «${input.name}» додано.`);
-      }
-      await loadDashboard();
-    },
-    [editingAccount, loadDashboard],
-  );
-
-  const handleConfirmDelete = useCallback(async () => {
-    if (!deletingAccount) {
-      return;
-    }
-    const target = deletingAccount;
-    try {
-      await deleteAccount(target.id);
-      setStatusMessage(`Акаунт «${target.name}» видалено.`);
-      deleteDialogRef.current?.close();
-      setDeletingAccount(null);
-      await loadDashboard();
-    } catch (error) {
-      setStatusMessage(
-        error instanceof Error ? error.message : 'Не вдалося видалити акаунт.',
-      );
-    }
-  }, [deletingAccount, loadDashboard]);
 
   const handleAutoScan = useCallback(
     async (account: Account) => {
@@ -136,9 +109,13 @@ export function App() {
         await loadDashboard();
       } catch (error) {
         if (error instanceof ApiRequestError) {
+          if (error.code === 'TOOL_MISSING') {
+            setYtDlpInstalled(false);
+          }
           setCardNotices((prev) => ({
             ...prev,
             [account.id]: {
+              code: error.code,
               message: error.userMessageUk,
               fallbackRecommended: error.fallbackRecommended,
             },
@@ -147,11 +124,12 @@ export function App() {
           setCardNotices((prev) => ({
             ...prev,
             [account.id]: {
+              code: 'UNKNOWN_ERROR',
               message:
                 error instanceof Error
                   ? error.message
                   : 'Не вдалося виконати автозбір.',
-              fallbackRecommended: true,
+              fallbackRecommended: false,
             },
           }));
         }
@@ -165,6 +143,137 @@ export function App() {
     },
     [loadDashboard],
   );
+
+  const handleInstallYtDlp = useCallback(
+    async (accountToScanAfter?: Account) => {
+      setIsInstallingYtDlp(true);
+      setStatusMessage('Завантажую офіційну утиліту yt-dlp...');
+      try {
+        const res = await installYtDlpTool();
+        setYtDlpInstalled(res.installed);
+        setCardNotices((prev) => {
+          const next: Record<number, CardFallbackNotice> = {};
+          for (const [key, val] of Object.entries(prev)) {
+            if (val.code !== 'TOOL_MISSING') {
+              next[Number(key)] = val;
+            }
+          }
+          return next;
+        });
+        setStatusMessage(
+          `Утиліту yt-dlp ${res.version ? `(${res.version}) ` : ''}успішно встановлено! Запускаю підрахунок...`,
+        );
+
+        if (accountToScanAfter) {
+          await handleAutoScan(accountToScanAfter);
+        } else {
+          const unscanned = summary.accounts.find((a) => a.latestSnapshot === null);
+          if (unscanned) {
+            await handleAutoScan(unscanned.account);
+          }
+        }
+      } catch (error) {
+        setStatusMessage(
+          error instanceof Error
+            ? error.message
+            : 'Не вдалося встановити yt-dlp автоматично. Виконайте в PowerShell: winget install yt-dlp.yt-dlp',
+        );
+      } finally {
+        setIsInstallingYtDlp(false);
+      }
+    },
+    [handleAutoScan, summary.accounts],
+  );
+
+  const handleQuickSubmit = useCallback(
+    async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const trimmedUrl = quickUrl.trim();
+      if (!trimmedUrl) {
+        return;
+      }
+
+      const existing = summary.accounts.find(
+        (item) => item.account.url.trim().toLowerCase() === trimmedUrl.toLowerCase(),
+      );
+      if (existing) {
+        setQuickUrl('');
+        setQuickName('');
+        await handleAutoScan(existing.account);
+        return;
+      }
+
+      setIsQuickAdding(true);
+      try {
+        const resolvedName =
+          quickName.trim() || deriveAccountNameFromUrl(trimmedUrl);
+        const created = await createAccount({
+          name: resolvedName,
+          url: trimmedUrl,
+        });
+        setQuickUrl('');
+        setQuickName('');
+        await loadDashboard();
+        await handleAutoScan(created);
+      } catch (error) {
+        setStatusMessage(
+          error instanceof Error
+            ? error.message
+            : 'Не вдалося додати посилання. Перевірте правильність URL.',
+        );
+      } finally {
+        setIsQuickAdding(false);
+      }
+    },
+    [quickUrl, quickName, summary.accounts, loadDashboard, handleAutoScan],
+  );
+
+  const handleOpenAdd = useCallback(() => {
+    setEditingAccount(null);
+    setIsFormOpen(true);
+  }, []);
+
+  const handleOpenEdit = useCallback((account: Account) => {
+    setEditingAccount(account);
+    setIsFormOpen(true);
+  }, []);
+
+  const handleCloseForm = useCallback(() => {
+    setIsFormOpen(false);
+  }, []);
+
+  const handleSaveAccount = useCallback(
+    async (input: { name: string; url: string; platform?: Platform }) => {
+      if (editingAccount) {
+        await updateAccount(editingAccount.id, input);
+        setStatusMessage(`Акаунт «${input.name}» оновлено.`);
+        await loadDashboard();
+      } else {
+        const created = await createAccount(input);
+        await loadDashboard();
+        void handleAutoScan(created);
+      }
+    },
+    [editingAccount, loadDashboard, handleAutoScan],
+  );
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (!deletingAccount) {
+      return;
+    }
+    const target = deletingAccount;
+    try {
+      await deleteAccount(target.id);
+      setStatusMessage(`Акаунт «${target.name}» видалено.`);
+      deleteDialogRef.current?.close();
+      setDeletingAccount(null);
+      await loadDashboard();
+    } catch (error) {
+      setStatusMessage(
+        error instanceof Error ? error.message : 'Не вдалося видалити акаунт.',
+      );
+    }
+  }, [deletingAccount, loadDashboard]);
 
   const handleFallbackSubmit = useCallback(
     async (
@@ -190,11 +299,61 @@ export function App() {
       <DashboardHeader
         onAddAccount={handleOpenAdd}
         onRefreshAll={() => void loadDashboard()}
-        isBusy={scanningIds.size > 0}
+        isBusy={scanningIds.size > 0 || isInstallingYtDlp}
         hasAccounts={summary.totalAccounts > 0}
       />
 
       <GlobalStatsBar summary={summary} />
+
+      {ytDlpInstalled === false && (
+        <section className="tool-banner" role="region" aria-label="Рекомендація встановлення yt-dlp">
+          <div className="tool-banner-text">
+            <strong>Рекомендовано встановити утиліту yt-dlp</strong>
+            <span>
+              Вона потрібна, щоб програма автоматично рахувала перегляди прямо за
+              посиланням без ручних дій. Можна встановити в 1 клік або командою:
+              <code className="tool-banner-code">winget install yt-dlp.yt-dlp</code>
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void handleInstallYtDlp()}
+            disabled={isInstallingYtDlp}
+          >
+            {isInstallingYtDlp
+              ? '⏳ Встановлюю yt-dlp...'
+              : '⬇️ Встановити yt-dlp автоматично'}
+          </button>
+        </section>
+      )}
+
+      <form className="quick-add-bar" onSubmit={(e) => void handleQuickSubmit(e)}>
+        <input
+          type="url"
+          required
+          className="input quick-add-url"
+          placeholder="Вставте посилання на профіль (YouTube, TikTok, Instagram, Facebook)..."
+          aria-label="Посилання на профіль"
+          value={quickUrl}
+          onChange={(e) => setQuickUrl(e.target.value)}
+        />
+        <input
+          type="text"
+          className="input quick-add-name"
+          placeholder="Підпис (необов’язково)"
+          aria-label="Власний підпис акаунта"
+          value={quickName}
+          onChange={(e) => setQuickName(e.target.value)}
+        />
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={isQuickAdding || isInstallingYtDlp}
+        >
+          {isQuickAdding ? '⏳ Додаю...' : '⚡ Порахувати'}
+        </button>
+      </form>
 
       {statusMessage && (
         <div className="status-banner" role="status">
@@ -217,19 +376,12 @@ export function App() {
           </div>
         ) : summary.accounts.length === 0 ? (
           <section className="empty-state">
-            <h2>Додайте свій перший акаунт</h2>
+            <h2>Вставте посилання у поле вище</h2>
             <p>
-              Вставте посилання на свій профіль у TikTok, YouTube Shorts, Instagram Reels
-              або Facebook Reels, щоб швидко підраховувати перегляди та відстежувати
-              динаміку без калькулятора.
+              Скопіюйте посилання на свій канал або профіль, вставте його зверху і
+              натисніть «Порахувати» — програма сама підрахує суму переглядів і кількість
+              відео.
             </p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={handleOpenAdd}
-            >
-              + Додати перший акаунт
-            </button>
           </section>
         ) : (
           <section className="accounts-grid" aria-label="Список акаунтів">
@@ -238,8 +390,10 @@ export function App() {
                 key={overview.account.id}
                 overview={overview}
                 isScanning={scanningIds.has(overview.account.id)}
+                isInstallingYtDlp={isInstallingYtDlp}
                 notice={cardNotices[overview.account.id]}
                 onAutoScan={(acc) => void handleAutoScan(acc)}
+                onInstallYtDlpAndScan={(acc) => void handleInstallYtDlp(acc)}
                 onOpenFallback={(acc) => setFallbackAccount(acc)}
                 onOpenHistory={(acc) => setHistoryAccount(acc)}
                 onEdit={handleOpenEdit}

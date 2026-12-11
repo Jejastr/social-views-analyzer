@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { parseViewCount } from '../core/parseViewCount.js';
 import type { Platform, VideoEntry } from '../core/types.js';
 import { PlatformAdapterError } from './types.js';
+import { resolveYtDlpExecutable } from './ytDlpInstaller.js';
 
 export interface CommandExecutionResult {
   stdout: string;
@@ -86,7 +87,7 @@ function mapExecError(error: unknown, platform: Platform): PlatformAdapterError 
       platform,
       message: 'yt-dlp binary was not found (ENOENT).',
       userMessageUk:
-        'Утиліту yt-dlp не знайдено на комп’ютері. Встановіть yt-dlp або скористайтеся швидкою вставкою (Ctrl+V).',
+        'Утиліту yt-dlp не знайдено на комп’ютері. Рекомендуємо встановити yt-dlp для автоматичного підрахунку переглядів за посиланням (натисніть «Встановити yt-dlp» нижче або виконайте: winget install yt-dlp.yt-dlp).',
       fallbackRecommended: true,
       cause: error,
     });
@@ -185,12 +186,12 @@ function extractViewsFromJsonRecord(record: Record<string, unknown>): number | n
 }
 
 export class YtDlpRunner {
-  private readonly ytDlpPath: string;
+  private readonly configuredPath: string | undefined;
   private readonly timeoutMs: number;
   private readonly execCommand: CommandExecutor;
 
   public constructor(options: YtDlpRunnerOptions = {}) {
-    this.ytDlpPath = options.ytDlpPath?.trim() || 'yt-dlp';
+    this.configuredPath = options.ytDlpPath?.trim() || undefined;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.execCommand = options.execCommand ?? defaultCommandExecutor;
   }
@@ -200,10 +201,11 @@ export class YtDlpRunner {
     platform: Platform,
   ): Promise<YtDlpExtractResult> {
     const args = ['--flat-playlist', '--dump-json', '--no-warnings', url];
+    const executable = resolveYtDlpExecutable(this.configuredPath);
 
     let result: CommandExecutionResult;
     try {
-      result = await this.execCommand(this.ytDlpPath, args, {
+      result = await this.execCommand(executable, args, {
         timeoutMs: this.timeoutMs,
       });
     } catch (error) {
