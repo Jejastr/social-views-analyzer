@@ -44,9 +44,10 @@
 - **Робота з моделями:** детальні правила зафіксовані в `.agents/rules/model-and-git-workflow.md`, процес доставки фіч — у `.agents/skills/feature-delivery/SKILL.md`.
 
 ## 5. Поточний статус проєкту
-- **Завершено:**
-  - Етап 0 — Пам'ять проєкту, специфікація (`docs/SPEC.md`), правила та скіли, локальний Git.
-  - Етап 1 (`feat/core-engine`) — Парсер переглядів (UA/EN), fallback-парсер тексту сторінок, агрегація метрик/приросту та SQLite-репозиторій (`node:sqlite`), 25/25 тестів, злито в `main`.
-  - Етап 2 (`feat/platform-adapters`) — Усі 4 адаптери (`YouTubeAdapter`, `TikTokAdapter`, `InstagramAdapter`, `FacebookAdapter`), `YtDlpRunner`, `AdapterRegistry`, `AccountScannerService`, `.env.example`, 45/45 тестів, злито в `main`.
-- **Поточна фаза:** Етап 3 (`feat/web-ui`) — детальний архітектурний план зафіксовано в `docs/STAGE_3_PLAN.md`.
-- **Наступний крок:** Реалізувати Етап 3 (`feat/web-ui`) на моделі **Carbon** згідно з `docs/STAGE_3_PLAN.md`, `GEMINI.md` та скілами `feature-delivery` і `modern-web-guidance`.
+- **Реліз `v1.0.0` завершено! Усі етапи MVP злито в `main`:**
+  - Етап 0 — Пам'ять проєкту, специфікація (`docs/SPEC.md`), правила та скіли, Git Flow.
+  - Етап 1 (`feat/core-engine`) — Парсер переглядів (UA/EN), fallback-парсер тексту сторінок, агрегація метрик/приросту та SQLite-репозиторій (`node:sqlite`), злито в `main`.
+  - Етап 2 (`feat/platform-adapters`) — Усі 4 адаптери (`YouTubeAdapter`, `TikTokAdapter`, `InstagramAdapter`, `FacebookAdapter`), `YtDlpRunner`, `AdapterRegistry`, `AccountScannerService`, `.env.example`, злито в `main`.
+  - Етап 3 (`feat/web-ui`) — Fastify REST API сервер, україномовний React + Vite PWA дашборд (світла/темна тема, нативні `<dialog>`, адаптивні таблиці історії), `start.cmd` для Windows, 49/49 тестів, злито в `main`.
+  - Етап 4 (`release/v1.0.0`) — Фінальне Code Review, повна документація в `README.md`, верифікація тестів/збірки та тег `v1.0.0`.
+- **Наступні можливі покращення (v1.1+):** експорт історії в CSV/JSON, графіки динаміки переглядів, автооновлення всіх акаунтів однією кнопкою, підтримка кількох Meta-акаунтів із окремими ID.
