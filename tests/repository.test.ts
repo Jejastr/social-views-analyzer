@@ -60,6 +60,47 @@ describe('AnalyticsRepository', () => {
     expect(repo.listAccounts()).toHaveLength(1);
   });
 
+  it('supports folders (GEO groups) CRUD, moving accounts, and ON DELETE SET NULL', () => {
+    const repo = createMemoryRepo();
+
+    const uaFolder = repo.createFolder({ name: '  Україна  ', color: 'blue' });
+    const usFolder = repo.createFolder({ name: 'США', color: 'teal' });
+    expect(uaFolder.name).toBe('Україна');
+    expect(repo.listFolders()).toHaveLength(2);
+
+    const acc = repo.createAccount({
+      name: 'Канал UA',
+      url: 'https://www.youtube.com/@ua_shorts',
+      folderId: uaFolder.id,
+    });
+    expect(acc.folderId).toBe(uaFolder.id);
+
+    repo.createSnapshot({
+      accountId: acc.id,
+      source: 'auto',
+      videos: [{ views: 25_000 }],
+    });
+
+    const summaryBefore = repo.getDashboardSummary();
+    expect(summaryBefore.folders).toHaveLength(2);
+    expect(summaryBefore.folders[0]).toMatchObject({
+      accountCount: 1,
+      totalViews: 25_000,
+      videoCount: 1,
+    });
+
+    const moved = repo.updateAccount(acc.id, { folderId: usFolder.id });
+    expect(moved?.folderId).toBe(usFolder.id);
+
+    const renamed = repo.updateFolder(usFolder.id, { name: 'USA Tier-1', color: 'violet' });
+    expect(renamed?.name).toBe('USA Tier-1');
+    expect(renamed?.color).toBe('violet');
+
+    // Deleting a folder preserves its accounts and resets their folderId to null
+    expect(repo.deleteFolder(usFolder.id)).toBe(true);
+    expect(repo.getAccountById(acc.id)?.folderId).toBeNull();
+  });
+
   it('validates invalid account inputs', () => {
     const repo = createMemoryRepo();
 

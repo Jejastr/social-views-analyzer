@@ -1,40 +1,45 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  Button,
+  Group,
+  Modal,
+  Select,
+  Stack,
+  Text,
+  TextInput,
+} from '@mantine/core';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 
-import type { Account, Platform } from '../types';
+import type { Account, Folder, Platform } from '../types';
 import { detectPlatformClient, PLATFORM_LABELS } from '../utils/format';
-import { useModalDialog } from '../utils/useModalDialog';
 
 export interface AccountFormDialogProps {
   isOpen: boolean;
   editingAccount: Account | null;
+  folders: readonly Folder[];
+  defaultFolderId: number | null;
   onClose: () => void;
   onSubmit: (data: {
     name: string;
     url: string;
     platform?: Platform;
+    folderId: number | null;
   }) => Promise<void>;
 }
 
 export function AccountFormDialog({
   isOpen,
   editingAccount,
+  folders,
+  defaultFolderId,
   onClose,
   onSubmit,
 }: AccountFormDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const titleId = useId();
-  const nameInputId = useId();
-  const urlInputId = useId();
-  const urlHelpId = useId();
-  const platformSelectId = useId();
-
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [platformOverride, setPlatformOverride] = useState<Platform | ''>('');
+  const [folderValue, setFolderValue] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  useModalDialog(dialogRef, isOpen, onClose);
 
   useEffect(() => {
     if (!isOpen) {
@@ -45,14 +50,26 @@ export function AccountFormDialog({
       setName(editingAccount.name);
       setUrl(editingAccount.url);
       setPlatformOverride(editingAccount.platform);
+      setFolderValue(
+        editingAccount.folderId !== null ? String(editingAccount.folderId) : '',
+      );
     } else {
       setName('');
       setUrl('');
       setPlatformOverride('');
+      setFolderValue(defaultFolderId !== null ? String(defaultFolderId) : '');
     }
-  }, [isOpen, editingAccount]);
+  }, [isOpen, editingAccount, defaultFolderId]);
 
   const detectedPlatform = useMemo(() => detectPlatformClient(url), [url]);
+
+  const folderOptions = useMemo(
+    () => [
+      { value: '', label: 'Без папки' },
+      ...folders.map((f) => ({ value: String(f.id), label: f.name })),
+    ],
+    [folders],
+  );
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -61,12 +78,14 @@ export function AccountFormDialog({
 
     try {
       const resolvedPlatform = platformOverride || detectedPlatform || undefined;
+      const folderId = folderValue ? Number(folderValue) : null;
       await onSubmit({
         name: name.trim(),
         url: url.trim(),
+        folderId,
         ...(resolvedPlatform !== undefined ? { platform: resolvedPlatform } : {}),
       });
-      dialogRef.current?.close();
+      onClose();
     } catch (error) {
       setErrorMessage(
         error instanceof Error
@@ -79,113 +98,84 @@ export function AccountFormDialog({
   };
 
   return (
-    <dialog ref={dialogRef} closedby="any" aria-labelledby={titleId}>
-      <div className="dialog-header">
-        <h1 id={titleId} className="dialog-title">
-          {editingAccount ? 'Змінити назву або посилання' : 'Додати нову сторінку'}
-        </h1>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => dialogRef.current?.close()}
-          aria-label="Закрити вікно"
-        >
-          ✕
-        </button>
-      </div>
-
+    <Modal
+      opened={isOpen}
+      onClose={onClose}
+      centered
+      title={
+        <Text fw={700} size="md">
+          {editingAccount ? 'Змінити сторінку' : 'Додати нову сторінку'}
+        </Text>
+      }
+    >
       <form onSubmit={(e) => void handleSubmit(e)}>
-        <div className="dialog-body">
-          <div className="form-field">
-            <label htmlFor={nameInputId}>Назва для себе (щоб легко впізнати)</label>
-            <input
-              id={nameInputId}
-              name="accountName"
-              className="input"
-              type="text"
-              required
-              autoFocus
-              placeholder="Наприклад: Мій TikTok або Робочий YouTube"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </div>
+        <Stack gap="md">
+          <TextInput
+            label="Назва для себе"
+            name="accountName"
+            required
+            data-autofocus
+            placeholder="Наприклад: Мій TikTok або YouTube США"
+            value={name}
+            onChange={(e) => setName(e.currentTarget.value)}
+          />
 
-          <div className="form-field">
-            <label htmlFor={urlInputId}>Посилання на сторінку з відео</label>
-            <input
-              id={urlInputId}
-              name="accountUrl"
-              className="input"
-              type="url"
-              required
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              aria-describedby={urlHelpId}
-              placeholder="Наприклад: https://www.youtube.com/@ваш_канал"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-            />
-            <span
-              id={urlHelpId}
-              style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}
-            >
-              {detectedPlatform ? (
-                <>
-                  Соцмережу розпізнано автоматично:{' '}
-                  <strong>{PLATFORM_LABELS[detectedPlatform]}</strong>
-                </>
-              ) : (
-                'Підійде посилання на профіль у TikTok, YouTube, Instagram або Facebook'
-              )}
-            </span>
-          </div>
+          <TextInput
+            label="Посилання на сторінку з відео"
+            name="accountUrl"
+            type="url"
+            required
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="Наприклад: https://www.youtube.com/@ваш_канал"
+            description={
+              detectedPlatform
+                ? `Соцмережу розпізнано автоматично: ${PLATFORM_LABELS[detectedPlatform]}`
+                : 'Підійде посилання на профіль у TikTok, YouTube, Instagram або Facebook'
+            }
+            value={url}
+            onChange={(e) => setUrl(e.currentTarget.value)}
+          />
 
-          <div className="form-field">
-            <label htmlFor={platformSelectId}>Соцмережа</label>
-            <select
-              id={platformSelectId}
-              name="platform"
-              className="select"
-              value={platformOverride}
-              onChange={(e) =>
-                setPlatformOverride(e.target.value as Platform | '')
-              }
-            >
-              <option value="">Визначити автоматично за посиланням</option>
-              <option value="tiktok">TikTok</option>
-              <option value="youtube">YouTube Shorts</option>
-              <option value="instagram">Instagram Reels</option>
-              <option value="facebook">Facebook Reels</option>
-            </select>
-          </div>
+          <Select
+            label="Папка / ГЕО"
+            name="folderId"
+            data={folderOptions}
+            value={folderValue}
+            onChange={(val) => setFolderValue(val ?? '')}
+          />
+
+          <Select
+            label="Соцмережа"
+            name="platform"
+            value={platformOverride}
+            onChange={(val) => setPlatformOverride((val ?? '') as Platform | '')}
+            data={[
+              { value: '', label: 'Визначити автоматично за посиланням' },
+              { value: 'tiktok', label: 'TikTok' },
+              { value: 'youtube', label: 'YouTube Shorts' },
+              { value: 'instagram', label: 'Instagram Reels' },
+              { value: 'facebook', label: 'Facebook Reels' },
+            ]}
+          />
 
           {errorMessage && (
-            <p className="error-text" role="alert">
+            <Text size="sm" c="red" role="alert">
               {errorMessage}
-            </p>
+            </Text>
           )}
-        </div>
 
-        <div className="dialog-footer">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => dialogRef.current?.close()}
-            disabled={isSubmitting}
-          >
-            Скасувати
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
-            {isSubmitting
-              ? 'Зберігаємо...'
-              : editingAccount
-                ? 'Зберегти зміни'
-                : 'Додати і порахувати'}
-          </button>
-        </div>
+          <Group justify="flex-end" mt="xs">
+            <Button variant="default" onClick={onClose} disabled={isSubmitting}>
+              Скасувати
+            </Button>
+            <Button type="submit" loading={isSubmitting}>
+              {editingAccount ? 'Зберегти зміни' : 'Додати і порахувати'}
+            </Button>
+          </Group>
+        </Stack>
       </form>
-    </dialog>
+    </Modal>
   );
 }

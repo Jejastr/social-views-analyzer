@@ -34,6 +34,13 @@ export const PLATFORM_LABELS: Readonly<Record<Platform, string>> = {
   facebook: 'Facebook Reels',
 };
 
+export const PLATFORM_COLORS: Readonly<Record<Platform, string>> = {
+  tiktok: 'teal',
+  youtube: 'red',
+  instagram: 'grape',
+  facebook: 'blue',
+};
+
 export const SOURCE_LABELS: Readonly<Record<SnapshotSource, string>> = {
   auto: 'За посиланням',
   fallback: 'Зі скопійованої сторінки',

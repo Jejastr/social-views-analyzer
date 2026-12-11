@@ -108,11 +108,50 @@ describe('Fastify REST API Server (src/server/app.ts)', () => {
     expect(dashRes.statusCode).toBe(200);
     expect(dashRes.json()).toEqual({
       accounts: [],
+      folders: [],
       totalAccounts: 0,
       globalTotalViews: 0,
       globalVideoCount: 0,
       globalAverageViews: 0,
     });
+  });
+
+  it('supports folders (GEO) REST endpoints and assigning accounts to folders', async () => {
+    const app = await createTestApp();
+
+    const folderRes = await app.inject({
+      method: 'POST',
+      url: '/api/folders',
+      payload: { name: 'Україна', color: 'blue' },
+    });
+    expect(folderRes.statusCode).toBe(201);
+    const folder = folderRes.json() as { id: number; name: string; color: string };
+    expect(folder.name).toBe('Україна');
+
+    const accRes = await app.inject({
+      method: 'POST',
+      url: '/api/accounts',
+      payload: {
+        name: 'YT UA',
+        url: 'https://www.youtube.com/@yt_ua',
+        folderId: folder.id,
+      },
+    });
+    expect(accRes.statusCode).toBe(201);
+    expect((accRes.json() as { folderId: number }).folderId).toBe(folder.id);
+
+    const patchFolder = await app.inject({
+      method: 'PATCH',
+      url: `/api/folders/${String(folder.id)}`,
+      payload: { name: 'Україна (Shorts)', color: 'teal' },
+    });
+    expect(patchFolder.statusCode).toBe(200);
+
+    const delFolder = await app.inject({
+      method: 'DELETE',
+      url: `/api/folders/${String(folder.id)}`,
+    });
+    expect(delFolder.statusCode).toBe(204);
   });
 
   it('supports full account CRUD (POST, GET, PATCH, DELETE) and validates bad inputs', async () => {

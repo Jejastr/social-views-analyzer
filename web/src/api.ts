@@ -4,6 +4,8 @@ import type {
   AutoScanResponse,
   DashboardSummary,
   FallbackScanResponse,
+  Folder,
+  FolderColor,
   Platform,
   SnapshotRecord,
   StoredVideoRecord,
@@ -95,10 +97,37 @@ export function fetchDashboard(): Promise<DashboardSummary> {
   return requestJson<DashboardSummary>('/api/dashboard');
 }
 
+export function createFolder(input: {
+  name: string;
+  color?: FolderColor;
+}): Promise<Folder> {
+  return requestJson<Folder>('/api/folders', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateFolder(
+  id: number,
+  input: { name?: string; color?: FolderColor },
+): Promise<Folder> {
+  return requestJson<Folder>(`/api/folders/${String(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteFolder(id: number): Promise<void> {
+  return requestJson<void>(`/api/folders/${String(id)}`, {
+    method: 'DELETE',
+  });
+}
+
 export function createAccount(input: {
   name: string;
   url: string;
   platform?: Platform;
+  folderId?: number | null;
 }): Promise<Account> {
   return requestJson<Account>('/api/accounts', {
     method: 'POST',
@@ -108,7 +137,12 @@ export function createAccount(input: {
 
 export function updateAccount(
   id: number,
-  input: { name?: string; url?: string; platform?: Platform },
+  input: {
+    name?: string;
+    url?: string;
+    platform?: Platform;
+    folderId?: number | null;
+  },
 ): Promise<Account> {
   return requestJson<Account>(`/api/accounts/${String(id)}`, {
     method: 'PATCH',

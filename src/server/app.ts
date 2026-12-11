@@ -15,10 +15,13 @@ import {
   type YtDlpStatus,
 } from '../adapters/ytDlpInstaller.js';
 import {
+  FOLDER_COLORS,
   PLATFORMS,
   type CreateAccountInput,
+  type FolderColor,
   type Platform,
   type UpdateAccountInput,
+  type UpdateFolderInput,
 } from '../core/types.js';
 import { AnalyticsRepository } from '../db/repository.js';
 
@@ -41,6 +44,10 @@ function isValidPlatform(value: unknown): value is Platform {
   return typeof value === 'string' && (PLATFORMS as readonly string[]).includes(value);
 }
 
+function isValidFolderColor(value: unknown): value is FolderColor {
+  return typeof value === 'string' && (FOLDER_COLORS as readonly string[]).includes(value);
+}
+
 function parsePositiveId(raw: unknown): number | null {
   const num = typeof raw === 'string' ? Number(raw) : typeof raw === 'number' ? raw : Number.NaN;
   if (!Number.isInteger(num) || num < 1) {
@@ -49,8 +56,22 @@ function parsePositiveId(raw: unknown): number | null {
   return num;
 }
 
+function parseOptionalFolderId(raw: unknown): { valid: true; value: number | null } | { valid: false } {
+  if (raw === undefined || raw === null || raw === '') {
+    return { valid: true, value: null };
+  }
+  const id = parsePositiveId(raw);
+  if (id === null) {
+    return { valid: false };
+  }
+  return { valid: true, value: id };
+}
+
 function translateAccountValidationError(error: unknown): string {
   const message = error instanceof Error ? error.message : '';
+  if (/folder/i.test(message)) {
+    return 'Обрану папку не знайдено. Оновіть сторінку та спробуйте ще раз.';
+  }
   if (/name/i.test(message)) {
     return 'Впишіть назву для цієї сторінки, щоб легко її впізнати.';
   }
@@ -124,6 +145,124 @@ export async function buildServer(
 
   app.get('/api/dashboard', async () => repository.getDashboardSummary());
 
+  // Folders (GEO / Project groups) endpoints
+  app.get('/api/folders', async () => repository.listFolders());
+
+  app.post('/api/folders', async (request, reply) => {
+    if (!isRecord(request.body) || typeof request.body.name !== 'string') {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Вкажіть назву папки (наприклад: Україна або США).',
+        },
+      });
+    }
+
+    const rawColor = request.body.color;
+    if (rawColor !== undefined && rawColor !== '' && !isValidFolderColor(rawColor)) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Обрано непідтримуваний колір папки.',
+        },
+      });
+    }
+
+    try {
+      const folder = repository.createFolder({
+        name: request.body.name,
+        ...(isValidFolderColor(rawColor) ? { color: rawColor } : {}),
+      });
+      return reply.code(201).send(folder);
+    } catch {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Назва папки не може бути порожньою.',
+        },
+      });
+    }
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/folders/:id', async (request, reply) => {
+    const id = parsePositiveId(request.params.id);
+    if (id === null) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Некоректний ідентифікатор папки.',
+        },
+      });
+    }
+
+    if (!isRecord(request.body)) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Перевірте дані для оновлення папки.',
+        },
+      });
+    }
+
+    const updateInput: UpdateFolderInput = {};
+    if (request.body.name !== undefined) {
+      if (typeof request.body.name !== 'string') {
+        return reply.code(400).send({
+          error: { code: 'VALIDATION_ERROR', userMessageUk: 'Некоректна назва папки.' },
+        });
+      }
+      updateInput.name = request.body.name;
+    }
+
+    if (request.body.color !== undefined) {
+      if (!isValidFolderColor(request.body.color)) {
+        return reply.code(400).send({
+          error: { code: 'VALIDATION_ERROR', userMessageUk: 'Некоректний колір папки.' },
+        });
+      }
+      updateInput.color = request.body.color;
+    }
+
+    try {
+      const updated = repository.updateFolder(id, updateInput);
+      if (updated === null) {
+        return reply.code(404).send({
+          error: { code: 'NOT_FOUND', userMessageUk: 'Папку не знайдено.' },
+        });
+      }
+      return reply.code(200).send(updated);
+    } catch {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Назва папки не може бути порожньою.',
+        },
+      });
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/folders/:id', async (request, reply) => {
+    const id = parsePositiveId(request.params.id);
+    if (id === null) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Некоректний ідентифікатор папки.',
+        },
+      });
+    }
+
+    const deleted = repository.deleteFolder(id);
+    if (!deleted) {
+      return reply.code(404).send({
+        error: { code: 'NOT_FOUND', userMessageUk: 'Папку не знайдено.' },
+      });
+    }
+
+    return reply.code(204).send();
+  });
+
+  // Accounts endpoints
   app.get('/api/accounts', async () => repository.listAccounts());
 
   app.post('/api/accounts', async (request, reply) => {
@@ -131,7 +270,7 @@ export async function buildServer(
       return reply.code(400).send({
         error: {
           code: 'VALIDATION_ERROR',
-          userMessageUk: 'Тіло запиту має бути JSON-об’єктом.',
+          userMessageUk: 'Будь ласка, вкажіть назву та посилання на сторінку.',
         },
       });
     }
@@ -139,6 +278,7 @@ export async function buildServer(
     const rawName = request.body.name;
     const rawUrl = request.body.url;
     const rawPlatform = request.body.platform;
+    const parsedFolder = parseOptionalFolderId(request.body.folderId);
 
     if (typeof rawName !== 'string' || typeof rawUrl !== 'string') {
       return reply.code(400).send({
@@ -149,11 +289,20 @@ export async function buildServer(
       });
     }
 
+    if (!parsedFolder.valid) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Обрано некоректну папку.',
+        },
+      });
+    }
+
     if (rawPlatform !== undefined && rawPlatform !== '' && !isValidPlatform(rawPlatform)) {
       return reply.code(400).send({
         error: {
           code: 'VALIDATION_ERROR',
-          userMessageUk: 'Вказано непідтримувану платформу.',
+          userMessageUk: 'Вказано непідтримувану соцмережу.',
         },
       });
     }
@@ -161,6 +310,7 @@ export async function buildServer(
     const input: CreateAccountInput = {
       name: rawName,
       url: rawUrl,
+      folderId: parsedFolder.value,
       ...(isValidPlatform(rawPlatform) ? { platform: rawPlatform } : {}),
     };
 
@@ -183,7 +333,7 @@ export async function buildServer(
       return reply.code(400).send({
         error: {
           code: 'VALIDATION_ERROR',
-          userMessageUk: 'Некоректний ідентифікатор акаунта.',
+          userMessageUk: 'Некоректний ідентифікатор сторінки.',
         },
       });
     }
@@ -192,7 +342,7 @@ export async function buildServer(
       return reply.code(400).send({
         error: {
           code: 'VALIDATION_ERROR',
-          userMessageUk: 'Тіло запиту має бути JSON-об’єктом.',
+          userMessageUk: 'Перевірте дані для оновлення сторінки.',
         },
       });
     }
@@ -201,7 +351,7 @@ export async function buildServer(
     if (request.body.name !== undefined) {
       if (typeof request.body.name !== 'string') {
         return reply.code(400).send({
-          error: { code: 'VALIDATION_ERROR', userMessageUk: 'Некоректна назва акаунта.' },
+          error: { code: 'VALIDATION_ERROR', userMessageUk: 'Некоректна назва сторінки.' },
         });
       }
       updateInput.name = request.body.name;
@@ -221,11 +371,21 @@ export async function buildServer(
         return reply.code(400).send({
           error: {
             code: 'VALIDATION_ERROR',
-            userMessageUk: 'Вказано непідтримувану платформу.',
+            userMessageUk: 'Вказано непідтримувану соцмережу.',
           },
         });
       }
       updateInput.platform = request.body.platform;
+    }
+
+    if (request.body.folderId !== undefined) {
+      const parsedFolder = parseOptionalFolderId(request.body.folderId);
+      if (!parsedFolder.valid) {
+        return reply.code(400).send({
+          error: { code: 'VALIDATION_ERROR', userMessageUk: 'Обрано некоректну папку.' },
+        });
+      }
+      updateInput.folderId = parsedFolder.value;
     }
 
     try {
@@ -234,7 +394,7 @@ export async function buildServer(
         return reply.code(404).send({
           error: {
             code: 'NOT_FOUND',
-            userMessageUk: 'Акаунт не знайдено.',
+            userMessageUk: 'Сторінку не знайдено.',
           },
         });
       }
@@ -255,7 +415,7 @@ export async function buildServer(
       return reply.code(400).send({
         error: {
           code: 'VALIDATION_ERROR',
-          userMessageUk: 'Некоректний ідентифікатор акаунта.',
+          userMessageUk: 'Некоректний ідентифікатор сторінки.',
         },
       });
     }
@@ -265,7 +425,7 @@ export async function buildServer(
       return reply.code(404).send({
         error: {
           code: 'NOT_FOUND',
-          userMessageUk: 'Акаунт не знайдено.',
+          userMessageUk: 'Сторінку не знайдено.',
         },
       });
     }
@@ -281,7 +441,7 @@ export async function buildServer(
         return reply.code(400).send({
           error: {
             code: 'VALIDATION_ERROR',
-            userMessageUk: 'Некоректний ідентифікатор акаунта.',
+            userMessageUk: 'Некоректний ідентифікатор сторінки.',
           },
         });
       }
@@ -291,7 +451,7 @@ export async function buildServer(
         return reply.code(404).send({
           error: {
             code: 'NOT_FOUND',
-            userMessageUk: 'Акаунт не знайдено.',
+            userMessageUk: 'Сторінку не знайдено.',
           },
         });
       }
@@ -314,7 +474,7 @@ export async function buildServer(
           error: {
             code: 'INTERNAL_ERROR',
             userMessageUk:
-              'Сталася внутрішня помилка під час автозбору. Спробуйте швидку вставку (Ctrl+V).',
+              'Сталася внутрішня помилка під час підрахунку. Спробуйте ще раз або порахуйте зі скопійованої сторінки.',
             fallbackRecommended: true,
           },
         });
@@ -330,7 +490,7 @@ export async function buildServer(
         return reply.code(400).send({
           error: {
             code: 'VALIDATION_ERROR',
-            userMessageUk: 'Некоректний ідентифікатор акаунта.',
+            userMessageUk: 'Некоректний ідентифікатор сторінки.',
           },
         });
       }
@@ -340,7 +500,7 @@ export async function buildServer(
         return reply.code(404).send({
           error: {
             code: 'NOT_FOUND',
-            userMessageUk: 'Акаунт не знайдено.',
+            userMessageUk: 'Сторінку не знайдено.',
           },
         });
       }
@@ -390,7 +550,7 @@ export async function buildServer(
         return reply.code(400).send({
           error: {
             code: 'VALIDATION_ERROR',
-            userMessageUk: 'Некоректний ідентифікатор акаунта.',
+            userMessageUk: 'Некоректний ідентифікатор сторінки.',
           },
         });
       }
@@ -400,7 +560,7 @@ export async function buildServer(
         return reply.code(404).send({
           error: {
             code: 'NOT_FOUND',
-            userMessageUk: 'Акаунт не знайдено.',
+            userMessageUk: 'Сторінку не знайдено.',
           },
         });
       }
@@ -425,7 +585,7 @@ export async function buildServer(
         return reply.code(400).send({
           error: {
             code: 'VALIDATION_ERROR',
-            userMessageUk: 'Некоректний ідентифікатор заміру.',
+            userMessageUk: 'Некоректний ідентифікатор підрахунку.',
           },
         });
       }
@@ -435,7 +595,7 @@ export async function buildServer(
         return reply.code(404).send({
           error: {
             code: 'NOT_FOUND',
-            userMessageUk: 'Замір не знайдено.',
+            userMessageUk: 'Підрахунок не знайдено.',
           },
         });
       }

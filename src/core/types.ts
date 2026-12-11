@@ -4,6 +4,42 @@ export type Platform = (typeof PLATFORMS)[number];
 export const SNAPSHOT_SOURCES = ['auto', 'fallback', 'manual'] as const;
 export type SnapshotSource = (typeof SNAPSHOT_SOURCES)[number];
 
+export const FOLDER_COLORS = [
+  'blue',
+  'teal',
+  'violet',
+  'orange',
+  'red',
+  'green',
+  'gray',
+] as const;
+export type FolderColor = (typeof FOLDER_COLORS)[number];
+
+export interface Folder {
+  id: number;
+  name: string;
+  color: FolderColor;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateFolderInput {
+  name: string;
+  color?: FolderColor;
+}
+
+export interface UpdateFolderInput {
+  name?: string;
+  color?: FolderColor;
+}
+
+export interface FolderSummary {
+  folder: Folder;
+  accountCount: number;
+  totalViews: number;
+  videoCount: number;
+}
+
 export interface VideoEntry {
   externalId?: string;
   title?: string;
@@ -36,6 +72,7 @@ export interface Account {
   name: string;
   platform: Platform;
   url: string;
+  folderId: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -44,12 +81,14 @@ export interface CreateAccountInput {
   name: string;
   platform?: Platform;
   url: string;
+  folderId?: number | null;
 }
 
 export interface UpdateAccountInput {
   name?: string;
   platform?: Platform;
   url?: string;
+  folderId?: number | null;
 }
 
 export interface StoredVideoRecord {
@@ -90,6 +129,7 @@ export interface AccountOverview {
 
 export interface DashboardSummary {
   accounts: AccountOverview[];
+  folders: FolderSummary[];
   totalAccounts: number;
   globalTotalViews: number;
   globalVideoCount: number;
