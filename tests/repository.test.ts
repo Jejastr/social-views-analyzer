@@ -1,0 +1,172 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { AnalyticsRepository } from '../src/db/repository.js';
+
+describe('AnalyticsRepository', () => {
+  const reposToClose: AnalyticsRepository[] = [];
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    while (reposToClose.length > 0) {
+      reposToClose.pop()?.close();
+    }
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop();
+      if (dir !== undefined) {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  function createMemoryRepo(): AnalyticsRepository {
+    const repo = new AnalyticsRepository(':memory:');
+    reposToClose.push(repo);
+    return repo;
+  }
+
+  it('supports full account CRUD and automatic platform detection', () => {
+    const repo = createMemoryRepo();
+
+    const tiktok = repo.createAccount({
+      name: '  Основний TikTok  ',
+      url: 'https://www.tiktok.com/@my_account',
+    });
+
+    expect(tiktok.id).toBe(1);
+    expect(tiktok.name).toBe('Основний TikTok');
+    expect(tiktok.platform).toBe('tiktok');
+
+    const youtube = repo.createAccount({
+      name: 'YouTube Shorts UA',
+      url: 'https://www.youtube.com/@my_channel/shorts',
+    });
+
+    expect(repo.listAccounts()).toHaveLength(2);
+    expect(repo.getAccountById(youtube.id)?.platform).toBe('youtube');
+
+    const updated = repo.updateAccount(tiktok.id, {
+      name: 'Резерв Instagram Reels',
+      url: 'https://www.instagram.com/my_account/reels/',
+    });
+    expect(updated?.name).toBe('Резерв Instagram Reels');
+    expect(updated?.platform).toBe('instagram');
+    expect(repo.updateAccount(999, { name: 'Missing' })).toBeNull();
+
+    expect(repo.deleteAccount(youtube.id)).toBe(true);
+    expect(repo.deleteAccount(youtube.id)).toBe(false);
+    expect(repo.listAccounts()).toHaveLength(1);
+  });
+
+  it('validates invalid account inputs', () => {
+    const repo = createMemoryRepo();
+
+    expect(() =>
+      repo.createAccount({ name: '   ', url: 'https://www.tiktok.com/@a' }),
+    ).toThrow(/name/i);
+
+    expect(() =>
+      repo.createAccount({ name: 'Test', url: 'https://unknown-social.example/user' }),
+    ).toThrow(/platform/i);
+  });
+
+  it('stores snapshots and videos atomically, computes diffs, and cascades on account delete', () => {
+    const repo = createMemoryRepo();
+    const account = repo.createAccount({
+      name: 'Основний TikTok',
+      url: 'https://www.tiktok.com/@creator',
+    });
+
+    const firstSnapshot = repo.createSnapshot({
+      accountId: account.id,
+      source: 'fallback',
+      scannedAt: '2026-12-10T10:00:00.000Z',
+      videos: [
+        { views: 10_000, title: 'Video A', isPinned: true },
+        { views: 5_000, title: 'Video B' },
+      ],
+    });
+
+    expect(firstSnapshot.totalViews).toBe(15_000);
+    expect(firstSnapshot.videoCount).toBe(2);
+    expect(firstSnapshot.averageViews).toBe(7_500);
+    expect(firstSnapshot.topVideo).toEqual({
+      views: 10_000,
+      title: 'Video A',
+      url: null,
+    });
+
+    const storedVideos = repo.getSnapshotVideos(firstSnapshot.id);
+    expect(storedVideos).toHaveLength(2);
+    expect(storedVideos[0]?.isPinned).toBe(true);
+    expect(storedVideos[1]?.views).toBe(5_000);
+
+    const secondSnapshot = repo.createSnapshot({
+      accountId: account.id,
+      source: 'auto',
+      scannedAt: '2026-12-11T10:00:00.000Z',
+      videos: [
+        { views: 14_000, title: 'Video A', isPinned: true },
+        { views: 6_000, title: 'Video B' },
+        { views: 10_000, title: 'Video C' },
+      ],
+    });
+
+    const overview = repo.getAccountOverview(account.id);
+    expect(overview?.latestSnapshot?.id).toBe(secondSnapshot.id);
+    expect(overview?.previousSnapshot?.id).toBe(firstSnapshot.id);
+    expect(overview?.diff).toEqual({
+      totalViewsDelta: 15_000,
+      videoCountDelta: 1,
+      averageViewsDelta: 2_500,
+    });
+
+    const ytAccount = repo.createAccount({
+      name: 'YouTube Shorts',
+      url: 'https://www.youtube.com/@creator/shorts',
+    });
+    repo.createSnapshot({
+      accountId: ytAccount.id,
+      source: 'auto',
+      scannedAt: '2026-12-11T11:00:00.000Z',
+      videos: [{ views: 20_000, title: 'Short 1' }],
+    });
+
+    const dashboard = repo.getDashboardSummary();
+    expect(dashboard.totalAccounts).toBe(2);
+    expect(dashboard.globalTotalViews).toBe(50_000);
+    expect(dashboard.globalVideoCount).toBe(4);
+    expect(dashboard.globalAverageViews).toBe(12_500);
+
+    // Cascade delete verification
+    repo.deleteAccount(account.id);
+    expect(repo.getSnapshotById(firstSnapshot.id)).toBeNull();
+    expect(repo.getSnapshotVideos(firstSnapshot.id)).toEqual([]);
+  });
+
+  it('persists data across re-opening a file-backed SQLite database', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sva-db-test-'));
+    tempDirs.push(dir);
+    const dbPath = join(dir, 'nested', 'analytics.db');
+
+    const repo1 = new AnalyticsRepository(dbPath);
+    const created = repo1.createAccount({
+      name: 'Instagram UA',
+      url: 'https://www.instagram.com/ua_reels/reels/',
+    });
+    repo1.createSnapshot({
+      accountId: created.id,
+      source: 'fallback',
+      videos: [{ views: 42_000 }],
+    });
+    repo1.close();
+
+    const repo2 = new AnalyticsRepository(dbPath);
+    reposToClose.push(repo2);
+    const summary = repo2.getDashboardSummary();
+    expect(summary.totalAccounts).toBe(1);
+    expect(summary.globalTotalViews).toBe(42_000);
+  });
+});
