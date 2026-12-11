@@ -1,4 +1,5 @@
 import {
+  Alert,
   Badge,
   Button,
   Drawer,
@@ -20,6 +21,7 @@ import {
   ArrowUpDown,
   ExternalLink,
   History,
+  Info,
   ListVideo,
   Pin,
   Search,
@@ -361,6 +363,25 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
               <div role="status" className="visually-hidden">
                 {sortStatusAnnouncement}
               </div>
+
+              {account?.platform === 'youtube' && activeSnapshot?.source === 'auto' && (
+                <Alert
+                  variant="light"
+                  color="blue"
+                  p="xs"
+                  radius="md"
+                  icon={<Info size={16} />}
+                >
+                  <Text size="xs">
+                    <b>Точні зараховані перегляди з плеєра YouTube:</b> кожне число взято
+                    напряму зі сторінки самого відео (клікніть на назву кліпу, щоб
+                    перевірити його на YouTube). На загальній вітрині каналу під
+                    обкладинками YouTube показує заокруглені запуски у стрічці Shorts
+                    разом із швидкими прогортаннями (наприклад, «1,1 тис.» на вітрині
+                    проти точних «946» усередині самого відео).
+                  </Text>
+                </Alert>
+              )}
 
               {isLoadingVideos ? (
                 <Group justify="center" py="xl">
