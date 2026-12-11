@@ -78,3 +78,31 @@ export function detectPlatformClient(rawUrl: string): Platform | null {
   }
   return null;
 }
+
+export function deriveAccountNameFromUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  const platform = detectPlatformClient(trimmed);
+  const fallbackLabel = platform ? PLATFORM_LABELS[platform] : 'Акаунт';
+
+  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withProtocol);
+    const segments = parsed.pathname
+      .split('/')
+      .map((s) => decodeURIComponent(s.trim()))
+      .filter(
+        (s) =>
+          s.length > 0 &&
+          !['shorts', 'reels', 'videos', 'featured', 'channel', 'user', 'c'].includes(
+            s.toLowerCase(),
+          ),
+      );
+    const handle = segments[0];
+    if (handle) {
+      return handle;
+    }
+  } catch {
+    // Ignore URL parsing errors and use fallback label
+  }
+  return fallbackLabel;
+}

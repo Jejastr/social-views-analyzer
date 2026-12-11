@@ -10,6 +10,11 @@ import {
 import { AccountScannerService } from '../adapters/scannerService.js';
 import { PlatformAdapterError } from '../adapters/types.js';
 import {
+  checkYtDlpStatus,
+  installYtDlpBinary,
+  type YtDlpStatus,
+} from '../adapters/ytDlpInstaller.js';
+import {
   PLATFORMS,
   type CreateAccountInput,
   type Platform,
@@ -21,6 +26,8 @@ export interface BuildServerOptions {
   repository?: AnalyticsRepository;
   registry?: AdapterRegistry;
   scannerService?: AccountScannerService;
+  checkYtDlpFn?: () => Promise<YtDlpStatus>;
+  installYtDlpFn?: () => Promise<YtDlpStatus>;
   dbPath?: string;
   staticDir?: string;
   logger?: boolean;
@@ -81,6 +88,39 @@ export async function buildServer(
     status: 'ok',
     timestamp: new Date().toISOString(),
   }));
+
+  const checkYtDlp =
+    options.checkYtDlpFn ??
+    (() => checkYtDlpStatus({ configuredPath: process.env.YTDLP_PATH }));
+  const installYtDlp = options.installYtDlpFn ?? (() => installYtDlpBinary());
+
+  app.get('/api/tools/yt-dlp', async () => {
+    const status = await checkYtDlp();
+    return {
+      installed: status.installed,
+      version: status.version,
+    };
+  });
+
+  app.post('/api/tools/yt-dlp/install', async (_request, reply) => {
+    try {
+      const status = await installYtDlp();
+      return reply.code(200).send({
+        installed: status.installed,
+        version: status.version,
+      });
+    } catch (error) {
+      return reply.code(502).send({
+        error: {
+          code: 'INSTALL_FAILED',
+          userMessageUk:
+            error instanceof Error
+              ? error.message
+              : 'Не вдалося завантажити yt-dlp автоматично. Виконайте в PowerShell: winget install yt-dlp.yt-dlp',
+        },
+      });
+    }
+  });
 
   app.get('/api/dashboard', async () => repository.getDashboardSummary());
 

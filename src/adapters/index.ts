@@ -1,4 +1,5 @@
 export * from './types.js';
+export * from './ytDlpInstaller.js';
 export * from './ytDlpRunner.js';
 export * from './youtubeAdapter.js';
 export * from './tiktokAdapter.js';

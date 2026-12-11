@@ -77,3 +77,8 @@ export interface ApiErrorDetail {
   userMessageUk: string;
   fallbackRecommended?: boolean;
 }
+
+export interface YtDlpToolStatus {
+  installed: boolean;
+  version: string | null;
+}

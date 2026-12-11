@@ -66,11 +66,36 @@ describe('Fastify REST API Server (src/server/app.ts)', () => {
     const app = await buildServer({
       repository,
       registry,
+      checkYtDlpFn: async () => ({
+        installed: false,
+        version: null,
+        binaryPath: 'yt-dlp',
+      }),
+      installYtDlpFn: async () => ({
+        installed: true,
+        version: '2026.12.01',
+        binaryPath: 'C:\\app\\bin\\yt-dlp.exe',
+      }),
       ...(options?.staticDir !== undefined ? { staticDir: options.staticDir } : {}),
     });
     appsToClose.push(app);
     return app;
   }
+
+  it('exposes GET /api/tools/yt-dlp and POST /api/tools/yt-dlp/install', async () => {
+    const app = await createTestApp();
+
+    const statusRes = await app.inject({ method: 'GET', url: '/api/tools/yt-dlp' });
+    expect(statusRes.statusCode).toBe(200);
+    expect(statusRes.json()).toEqual({ installed: false, version: null });
+
+    const installRes = await app.inject({
+      method: 'POST',
+      url: '/api/tools/yt-dlp/install',
+    });
+    expect(installRes.statusCode).toBe(200);
+    expect(installRes.json()).toEqual({ installed: true, version: '2026.12.01' });
+  });
 
   it('responds to GET /api/health and empty GET /api/dashboard', async () => {
     const app = await createTestApp();

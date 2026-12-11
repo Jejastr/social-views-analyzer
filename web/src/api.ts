@@ -7,6 +7,7 @@ import type {
   Platform,
   SnapshotRecord,
   StoredVideoRecord,
+  YtDlpToolStatus,
 } from './types';
 
 export class ApiRequestError extends Error {
@@ -146,4 +147,14 @@ export function fetchAccountSnapshots(accountId: number): Promise<SnapshotRecord
 
 export function fetchSnapshotVideos(snapshotId: number): Promise<StoredVideoRecord[]> {
   return requestJson<StoredVideoRecord[]>(`/api/snapshots/${String(snapshotId)}/videos`);
+}
+
+export function fetchYtDlpStatus(): Promise<YtDlpToolStatus> {
+  return requestJson<YtDlpToolStatus>('/api/tools/yt-dlp');
+}
+
+export function installYtDlpTool(): Promise<YtDlpToolStatus> {
+  return requestJson<YtDlpToolStatus>('/api/tools/yt-dlp/install', {
+    method: 'POST',
+  });
 }
