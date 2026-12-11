@@ -1,0 +1,51 @@
+import type { DatabaseSync } from 'node:sqlite';
+
+/**
+ * Initializes the SQLite database schema (`accounts`, `snapshots`, `videos`)
+ * and enables foreign keys & WAL mode.
+ */
+export function initializeSchema(db: DatabaseSync): void {
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA journal_mode = WAL;');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      platform TEXT NOT NULL CHECK (platform IN ('tiktok', 'youtube', 'instagram', 'facebook')),
+      url TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS snapshots (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      source TEXT NOT NULL CHECK (source IN ('auto', 'fallback', 'manual')),
+      total_views INTEGER NOT NULL,
+      video_count INTEGER NOT NULL,
+      average_views INTEGER NOT NULL,
+      top_video_views INTEGER,
+      top_video_title TEXT,
+      top_video_url TEXT,
+      scanned_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS videos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL,
+      external_id TEXT,
+      title TEXT,
+      url TEXT,
+      views INTEGER NOT NULL,
+      is_pinned INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_snapshots_account_scanned
+      ON snapshots(account_id, scanned_at DESC, id DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_videos_snapshot_position
+      ON videos(snapshot_id, position ASC);
+  `);
+}

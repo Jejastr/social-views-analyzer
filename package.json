@@ -1,0 +1,21 @@
+{
+  "name": "social-views-analyzer",
+  "version": "0.1.0",
+  "description": "Local PWA for fast short-video views analytics (TikTok, YouTube Shorts, Instagram Reels, Facebook Reels)",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.8"
+  }
+}
