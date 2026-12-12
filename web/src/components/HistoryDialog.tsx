@@ -18,6 +18,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Download,
   ExternalLink,
   History,
   ListVideo,
@@ -29,12 +30,15 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { fetchAccountSnapshots, fetchSnapshotVideos } from '../api';
 import type { Account, SnapshotRecord, StoredVideoRecord } from '../types';
+import { triggerCsvDownload } from '../utils/browserActions';
+import { buildVideosCsv, sanitizeExportFilename } from '../utils/export';
 import {
   formatDateTime,
   formatNumber,
   PLATFORM_HEX,
   SOURCE_LABELS,
 } from '../utils/format';
+import { ViewsGrowthChart } from './ViewsGrowthChart';
 
 export interface HistoryDialogProps {
   isOpen: boolean;
@@ -227,6 +231,15 @@ export function HistoryDialog({
   const quickSortValue =
     sortColumn === 'views' && sortDirection === 'descending' ? 'top' : 'order';
 
+  const handleExportVideosCsv = (): void => {
+    if (!account || filteredAndSortedVideos.length === 0) {
+      return;
+    }
+    const csv = buildVideosCsv(account.name, filteredAndSortedVideos);
+    const filename = `${sanitizeExportFilename(account.name)}-відео.csv`;
+    triggerCsvDownload(filename, csv);
+  };
+
   return (
     <Drawer
       opened={isOpen}
@@ -400,54 +413,69 @@ export function HistoryDialog({
                 gap: '10px',
               }}
             >
-              <Group gap="xs" wrap="wrap">
-                <TextInput
-                  flex={1}
-                  miw={180}
-                  size="xs"
-                  name="videoSearch"
-                  leftSection={<Search size={14} />}
-                  placeholder="Пошук відео за назвою..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.currentTarget.value)}
-                />
-
-                <SegmentedControl
-                  size="xs"
-                  value={quickSortValue}
-                  onChange={(val) => {
-                    if (val === 'top') {
-                      setSortColumn('views');
-                      setSortDirection('descending');
-                    } else {
-                      setSortColumn('position');
-                      setSortDirection('ascending');
-                    }
-                  }}
-                  data={[
-                    { value: 'top', label: 'Найпопулярніші' },
-                    { value: 'order', label: 'За порядком' },
-                  ]}
-                />
-
-                {snapshots.length > 1 && (
-                  <Select
+              <search aria-label="Пошук та сортування відео">
+                <Group gap="xs" wrap="wrap">
+                  <TextInput
+                    flex={1}
+                    miw={170}
                     size="xs"
-                    w={230}
-                    name="selectedSnapshot"
-                    aria-label="Вибір дати підрахунку"
-                    data={snapshotSelectOptions}
-                    value={
-                      selectedSnapshotId !== null ? String(selectedSnapshotId) : null
-                    }
+                    name="videoSearch"
+                    leftSection={<Search size={14} />}
+                    placeholder="Пошук відео за назвою..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.currentTarget.value)}
+                  />
+
+                  <SegmentedControl
+                    size="xs"
+                    value={quickSortValue}
                     onChange={(val) => {
-                      if (val) {
-                        setSelectedSnapshotId(Number(val));
+                      if (val === 'top') {
+                        setSortColumn('views');
+                        setSortDirection('descending');
+                      } else {
+                        setSortColumn('position');
+                        setSortDirection('ascending');
                       }
                     }}
+                    data={[
+                      { value: 'top', label: 'Найпопулярніші' },
+                      { value: 'order', label: 'За порядком' },
+                    ]}
                   />
-                )}
-              </Group>
+
+                  {snapshots.length > 1 && (
+                    <Select
+                      size="xs"
+                      w={220}
+                      name="selectedSnapshot"
+                      aria-label="Вибір дати підрахунку"
+                      data={snapshotSelectOptions}
+                      value={
+                        selectedSnapshotId !== null ? String(selectedSnapshotId) : null
+                      }
+                      onChange={(val) => {
+                        if (val) {
+                          setSelectedSnapshotId(Number(val));
+                        }
+                      }}
+                    />
+                  )}
+
+                  {filteredAndSortedVideos.length > 0 && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="subtle"
+                      color="gray"
+                      leftSection={<Download size={13} aria-hidden="true" />}
+                      onClick={handleExportVideosCsv}
+                    >
+                      CSV
+                    </Button>
+                  )}
+                </Group>
+              </search>
 
               {account?.platform === 'youtube' && activeSnapshot?.source === 'auto' && (
                 <details className="yt-info-details">
@@ -642,8 +670,11 @@ export function HistoryDialog({
                 minHeight: 0,
                 display: activeTab === 'history' ? 'flex' : 'none',
                 flexDirection: 'column',
+                gap: '10px',
               }}
             >
+              <ViewsGrowthChart snapshots={snapshots} />
+
               <Paper
                 radius="lg"
                 style={{

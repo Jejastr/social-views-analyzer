@@ -27,6 +27,7 @@ export function initializeSchema(db: DatabaseSync): void {
       platform TEXT NOT NULL CHECK (platform IN ('tiktok', 'youtube', 'instagram', 'facebook')),
       url TEXT NOT NULL,
       folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL,
+      project_name TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -56,7 +57,7 @@ export function initializeSchema(db: DatabaseSync): void {
     );
   `);
 
-  // Safe migration for databases created in v1.0.0 before `folder_id` existed:
+  // Safe migrations for databases created in earlier versions:
   const accountColumns = db
     .prepare('PRAGMA table_info(accounts)')
     .all() as unknown as PragmaColumnRow[];
@@ -66,10 +67,17 @@ export function initializeSchema(db: DatabaseSync): void {
       'ALTER TABLE accounts ADD COLUMN folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL;',
     );
   }
+  const hasProjectName = accountColumns.some((col) => col.name === 'project_name');
+  if (!hasProjectName) {
+    db.exec('ALTER TABLE accounts ADD COLUMN project_name TEXT;');
+  }
 
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_accounts_folder
       ON accounts(folder_id);
+
+    CREATE INDEX IF NOT EXISTS idx_accounts_project
+      ON accounts(project_name);
 
     CREATE INDEX IF NOT EXISTS idx_snapshots_account_scanned
       ON snapshots(account_id, scanned_at DESC, id DESC);

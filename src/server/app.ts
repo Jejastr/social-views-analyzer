@@ -56,7 +56,9 @@ function parsePositiveId(raw: unknown): number | null {
   return num;
 }
 
-function parseOptionalFolderId(raw: unknown): { valid: true; value: number | null } | { valid: false } {
+function parseOptionalFolderId(
+  raw: unknown,
+): { valid: true; value: number | null } | { valid: false } {
   if (raw === undefined || raw === null || raw === '') {
     return { valid: true, value: null };
   }
@@ -65,6 +67,19 @@ function parseOptionalFolderId(raw: unknown): { valid: true; value: number | nul
     return { valid: false };
   }
   return { valid: true, value: id };
+}
+
+function parseOptionalProjectName(
+  raw: unknown,
+): { valid: true; value: string | null } | { valid: false } {
+  if (raw === undefined || raw === null) {
+    return { valid: true, value: null };
+  }
+  if (typeof raw !== 'string') {
+    return { valid: false };
+  }
+  const trimmed = raw.trim();
+  return { valid: true, value: trimmed.length > 0 ? trimmed : null };
 }
 
 function translateAccountValidationError(error: unknown): string {
@@ -279,6 +294,7 @@ export async function buildServer(
     const rawUrl = request.body.url;
     const rawPlatform = request.body.platform;
     const parsedFolder = parseOptionalFolderId(request.body.folderId);
+    const parsedProject = parseOptionalProjectName(request.body.projectName);
 
     if (typeof rawName !== 'string' || typeof rawUrl !== 'string') {
       return reply.code(400).send({
@@ -307,10 +323,20 @@ export async function buildServer(
       });
     }
 
+    if (!parsedProject.valid) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Некоректна назва спільного проєкту.',
+        },
+      });
+    }
+
     const input: CreateAccountInput = {
       name: rawName,
       url: rawUrl,
       folderId: parsedFolder.value,
+      projectName: parsedProject.value,
       ...(isValidPlatform(rawPlatform) ? { platform: rawPlatform } : {}),
     };
 
@@ -386,6 +412,19 @@ export async function buildServer(
         });
       }
       updateInput.folderId = parsedFolder.value;
+    }
+
+    if (request.body.projectName !== undefined) {
+      const parsedProject = parseOptionalProjectName(request.body.projectName);
+      if (!parsedProject.valid) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk: 'Некоректна назва спільного проєкту.',
+          },
+        });
+      }
+      updateInput.projectName = parsedProject.value;
     }
 
     try {

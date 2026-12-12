@@ -46,6 +46,7 @@ export interface Account {
   platform: Platform;
   url: string;
   folderId: number | null;
+  projectName: string | null;
   createdAt: string;
   updatedAt: string;
 }

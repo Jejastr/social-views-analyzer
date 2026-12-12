@@ -210,4 +210,52 @@ describe('AnalyticsRepository', () => {
     expect(summary.totalAccounts).toBe(1);
     expect(summary.globalTotalViews).toBe(42_000);
   });
+
+  it('supports shared projectName grouping, normalization, and safe legacy SQLite migration', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const dir = mkdtempSync(join(tmpdir(), 'sva-legacy-mig-'));
+    tempDirs.push(dir);
+    const legacyDbPath = join(dir, 'legacy.db');
+
+    // Create a v1.2.0-style database without project_name column
+    const rawDb = new DatabaseSync(legacyDbPath);
+    rawDb.exec(`
+      CREATE TABLE folders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        color TEXT NOT NULL DEFAULT 'blue',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE accounts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        url TEXT NOT NULL,
+        folder_id INTEGER,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO accounts (name, platform, url, folder_id, created_at, updated_at)
+      VALUES ('Legacy YT', 'youtube', 'https://youtube.com/@legacy', NULL, '2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z');
+    `);
+    rawDb.close();
+
+    // Opening AnalyticsRepository migrates schema without losing existing rows
+    const repo = new AnalyticsRepository(legacyDbPath);
+    reposToClose.push(repo);
+
+    const legacyAcc = repo.getAccountById(1);
+    expect(legacyAcc?.projectName).toBeNull();
+
+    const tt = repo.createAccount({
+      name: 'Будні TikTok',
+      url: 'https://www.tiktok.com/@budni',
+      projectName: '  Будні без фільтрів  ',
+    });
+    expect(tt.projectName).toBe('Будні без фільтрів');
+
+    const cleared = repo.updateAccount(tt.id, { projectName: '   ' });
+    expect(cleared?.projectName).toBeNull();
+  });
 });

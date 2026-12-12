@@ -1,8 +1,17 @@
-import { Group, SegmentedControl, Text } from '@mantine/core';
-import { LayoutGrid, List } from 'lucide-react';
-import { useMemo } from 'react';
+import { Button, Group, SegmentedControl, Text, Tooltip } from '@mantine/core';
+import { Check, Copy, Download, LayoutGrid, List } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { AccountOverview, Platform } from '../types';
+import type { AccountOverview, Folder, Platform } from '../types';
+import {
+  copyTextToClipboard,
+  triggerCsvDownload,
+} from '../utils/browserActions';
+import {
+  buildAccountsCsv,
+  buildSummaryClipboardText,
+  sanitizeExportFilename,
+} from '../utils/export';
 import {
   formatNumber,
   formatSignedDelta,
@@ -14,6 +23,7 @@ import type { ViewMode } from './DashboardHeader';
 export interface GlobalStatsBarProps {
   sectionTitle: string;
   accounts: readonly AccountOverview[];
+  folders: readonly Folder[];
   totalViews: number;
   videoCount: number;
   averageViews: number;
@@ -40,6 +50,7 @@ const PLATFORM_ORDER: readonly Platform[] = [
 export function GlobalStatsBar({
   sectionTitle,
   accounts,
+  folders,
   totalViews,
   videoCount,
   averageViews,
@@ -47,6 +58,19 @@ export function GlobalStatsBar({
   viewMode,
   onChangeViewMode,
 }: GlobalStatsBarProps) {
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [liveMessage, setLiveMessage] = useState('');
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAnnouncementRef = useRef('');
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
+
   const realTotalDelta = useMemo(() => {
     let delta = 0;
     for (const item of accounts) {
@@ -97,6 +121,42 @@ export function GlobalStatsBar({
       };
     });
   }, [accounts, totalViews, accountCount]);
+
+  const handleCopySummary = async (): Promise<void> => {
+    const text = buildSummaryClipboardText({
+      sectionTitle,
+      accounts,
+      totalViews,
+      videoCount,
+      averageViews,
+    });
+    const ok = await copyTextToClipboard(text);
+
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+    }
+    setCopyState(ok ? 'copied' : 'failed');
+
+    let nextAnnouncement = ok
+      ? 'Підсумок скопійовано в буфер обміну'
+      : 'Не вдалося скопіювати підсумок';
+    if (nextAnnouncement === lastAnnouncementRef.current) {
+      nextAnnouncement += '\u00A0';
+    }
+    lastAnnouncementRef.current = nextAnnouncement;
+    setLiveMessage(nextAnnouncement);
+
+    timerRef.current = setTimeout(() => {
+      setCopyState('idle');
+      setLiveMessage('');
+    }, 2200);
+  };
+
+  const handleExportCsv = (): void => {
+    const csv = buildAccountsCsv(accounts, folders);
+    const filename = `${sanitizeExportFilename(sectionTitle)}-підсумок.csv`;
+    triggerCsvDownload(filename, csv);
+  };
 
   return (
     <section className="obsidian-bento-grid" aria-label="Загальний підсумок">
@@ -196,16 +256,63 @@ export function GlobalStatsBar({
           />
         </Group>
 
-        <div>
-          <Text fw={700} fz={28} lh={1.15} className="tabular-nums">
-            {formatNumber(accountCount)}
-          </Text>
-          <Text size="xs" c="dimmed" mt={4}>
-            {accountCount === 1
-              ? 'активна сторінка у списку'
-              : 'активних сторінок у списку'}
-          </Text>
-        </div>
+        <Group justify="space-between" align="flex-end" gap="xs" wrap="wrap">
+          <div>
+            <Text fw={700} fz={28} lh={1.15} className="tabular-nums">
+              {formatNumber(accountCount)}
+            </Text>
+            <Text size="xs" c="dimmed" mt={3}>
+              {accountCount === 1
+                ? 'активна сторінка'
+                : 'активних сторінок'}
+            </Text>
+          </div>
+
+          <Group gap={6} wrap="nowrap">
+            <span>
+              <Tooltip label="Скопіювати текстовий звіт у буфер обміну">
+                <Button
+                  type="button"
+                  variant="subtle"
+                  color={copyState === 'copied' ? 'teal' : copyState === 'failed' ? 'red' : 'gray'}
+                  size="compact-xs"
+                  data-copied={copyState === 'copied' ? '' : undefined}
+                  data-failed={copyState === 'failed' ? '' : undefined}
+                  leftSection={
+                    copyState === 'copied' ? (
+                      <Check size={13} aria-hidden="true" />
+                    ) : (
+                      <Copy size={13} aria-hidden="true" />
+                    )
+                  }
+                  onClick={() => void handleCopySummary()}
+                >
+                  {copyState === 'copied'
+                    ? 'Скопійовано'
+                    : copyState === 'failed'
+                      ? 'Помилка'
+                      : 'Звіт'}
+                </Button>
+              </Tooltip>
+              <span role="status" className="visually-hidden">
+                {liveMessage}
+              </span>
+            </span>
+
+            <Tooltip label="Завантажити таблицю у форматі CSV (Excel)">
+              <Button
+                type="button"
+                variant="subtle"
+                color="gray"
+                size="compact-xs"
+                leftSection={<Download size={13} aria-hidden="true" />}
+                onClick={handleExportCsv}
+              >
+                CSV
+              </Button>
+            </Tooltip>
+          </Group>
+        </Group>
       </div>
     </section>
   );
