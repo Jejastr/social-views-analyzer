@@ -1055,7 +1055,15 @@ export function App() {
           {/* Collapsible Obsidian Arc Capsule URL Bar (Progressive Disclosure) */}
           <Collapse expanded={showAddBar}>
             <div className="obsidian-capsule">
-              <form onSubmit={(e) => void handleQuickSubmit(e)}>
+              <form
+                onSubmit={(e) => void handleQuickSubmit(e)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && isAddBarOpen) {
+                    e.preventDefault();
+                    setIsAddBarOpen(false);
+                  }
+                }}
+              >
                 <Group gap="xs" wrap="nowrap">
                   <Link2
                     size={16}
