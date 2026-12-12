@@ -257,7 +257,7 @@ export function FolderSidebar({
               leftSection={<Settings size={14} />}
               onClick={onOpenMetaSettings}
             >
-              Налаштування Meta API
+              Налаштування
             </Button>
           </Stack>
         </div>

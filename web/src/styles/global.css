@@ -806,3 +806,28 @@ body {
   outline: 2px solid #fbbf24;
   outline-offset: 2px;
 }
+
+/* v1.5 Native Date Range Inputs */
+.obsidian-date-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--obsidian-muted);
+}
+
+.obsidian-date-input {
+  font: inherit;
+  font-size: 12px;
+  color: var(--obsidian-fg);
+  background-color: var(--obsidian-card);
+  border: 1px solid var(--obsidian-border);
+  border-radius: 9px;
+  padding: 4px 8px;
+  min-block-size: 28px;
+}
+
+.obsidian-date-input:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 1px;
+}

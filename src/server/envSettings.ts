@@ -1,12 +1,15 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 export interface MetaSettingsPublicView {
+  hasYoutubeApiKey: boolean;
   hasToken: boolean;
   instagramBusinessAccountId: string;
   facebookPageId: string;
 }
 
 export interface UpdateMetaSettingsInput {
+  youtubeApiKey?: string;
+  clearYoutubeApiKey?: boolean;
   metaAccessToken?: string;
   clearToken?: boolean;
   instagramBusinessAccountId?: string;
@@ -52,6 +55,9 @@ export function readMetaSettings(options?: {
     ? parseEnvFileMap(readFileSync(envPath, 'utf8'))
     : new Map<string, string>();
 
+  const ytKey =
+    fileMap.get('YOUTUBE_API_KEY') ??
+    (useFallback ? (process.env.YOUTUBE_API_KEY ?? '') : '');
   const token =
     fileMap.get('META_ACCESS_TOKEN') ??
     (useFallback ? (process.env.META_ACCESS_TOKEN ?? '') : '');
@@ -63,6 +69,7 @@ export function readMetaSettings(options?: {
     (useFallback ? (process.env.FACEBOOK_PAGE_ID ?? '') : '');
 
   return {
+    hasYoutubeApiKey: ytKey.trim().length > 0,
     hasToken: token.trim().length > 0,
     instagramBusinessAccountId: igId.trim(),
     facebookPageId: fbId.trim(),
@@ -77,6 +84,15 @@ export function writeMetaSettings(
   const syncEnv = options?.syncProcessEnv ?? options?.envFilePath === undefined;
 
   const updates = new Map<string, string>();
+
+  if (input.clearYoutubeApiKey === true) {
+    updates.set('YOUTUBE_API_KEY', '');
+  } else if (
+    input.youtubeApiKey !== undefined &&
+    input.youtubeApiKey.trim().length > 0
+  ) {
+    updates.set('YOUTUBE_API_KEY', sanitizeEnvValue(input.youtubeApiKey));
+  }
 
   if (input.clearToken === true) {
     updates.set('META_ACCESS_TOKEN', '');

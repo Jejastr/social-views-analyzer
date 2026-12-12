@@ -71,6 +71,7 @@ export interface StoredVideoRecord {
   url: string | null;
   views: number;
   isPinned: boolean;
+  publishedAt: string | null;
 }
 
 export interface AccountOverview {
@@ -117,6 +118,7 @@ export interface ImportedVideoPayloadItem {
   url?: string;
   views: number;
   isPinned?: boolean;
+  publishedAt?: string;
 }
 
 export interface ImportedScanResponse {
@@ -124,6 +126,7 @@ export interface ImportedScanResponse {
 }
 
 export interface MetaSettingsView {
+  hasYoutubeApiKey: boolean;
   hasToken: boolean;
   instagramBusinessAccountId: string;
   facebookPageId: string;

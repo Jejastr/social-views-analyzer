@@ -26,6 +26,7 @@ export interface UnresolvedYtDlpEntry {
   externalId: string;
   title?: string;
   url?: string;
+  publishedAt?: string;
 }
 
 export interface YtDlpExtractResult {
@@ -43,7 +44,7 @@ interface ExecErrorShape {
   message?: string;
 }
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_TIMEOUT_MS = 90_000;
 const MAX_BUFFER_BYTES = 20 * 1024 * 1024;
 
 export const defaultCommandExecutor: CommandExecutor = (file, args, options) =>
@@ -193,6 +194,34 @@ function extractViewsFromJsonRecord(record: Record<string, unknown>): number | n
   return null;
 }
 
+function extractPublishedAtFromJsonRecord(
+  record: Record<string, unknown>,
+): string | undefined {
+  const ts =
+    typeof record.timestamp === 'number' && Number.isFinite(record.timestamp)
+      ? record.timestamp
+      : typeof record.release_timestamp === 'number' &&
+          Number.isFinite(record.release_timestamp)
+        ? record.release_timestamp
+        : undefined;
+
+  if (ts !== undefined && ts > 0) {
+    const date = new Date(ts * 1000);
+    if (!Number.isNaN(date.getTime())) {
+      return date.toISOString();
+    }
+  }
+
+  if (typeof record.upload_date === 'string') {
+    const raw = record.upload_date.trim();
+    if (/^\d{8}$/.test(raw)) {
+      return `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`;
+    }
+  }
+
+  return undefined;
+}
+
 export class YtDlpRunner {
   private readonly configuredPath: string | undefined;
   private readonly timeoutMs: number;
@@ -232,6 +261,7 @@ export class YtDlpRunner {
     const videos: VideoEntry[] = [];
     const unresolvedEntries: UnresolvedYtDlpEntry[] = [];
     const warnings: string[] = [];
+    const seenExternalIds = new Set<string>();
     let validJsonObjects = 0;
 
     for (let i = 0; i < lines.length; i += 1) {
@@ -255,8 +285,16 @@ export class YtDlpRunner {
 
       validJsonObjects += 1;
 
-      const views = extractViewsFromJsonRecord(parsed);
       const id = typeof parsed.id === 'string' && parsed.id.trim() ? parsed.id.trim() : undefined;
+      if (id !== undefined) {
+        if (seenExternalIds.has(id)) {
+          continue;
+        }
+        seenExternalIds.add(id);
+      }
+
+      const views = extractViewsFromJsonRecord(parsed);
+      const publishedAt = extractPublishedAtFromJsonRecord(parsed);
       const title =
         typeof parsed.title === 'string' && parsed.title.trim()
           ? parsed.title.trim()
@@ -274,6 +312,7 @@ export class YtDlpRunner {
             externalId: id,
             ...(title !== undefined ? { title } : {}),
             ...(webpageUrl !== undefined ? { url: webpageUrl } : {}),
+            ...(publishedAt !== undefined ? { publishedAt } : {}),
           });
         }
         const label = title ?? id ?? `#${String(i + 1)}`;
@@ -286,6 +325,7 @@ export class YtDlpRunner {
         ...(id !== undefined ? { externalId: id } : {}),
         ...(title !== undefined ? { title } : {}),
         ...(webpageUrl !== undefined ? { url: webpageUrl } : {}),
+        ...(publishedAt !== undefined ? { publishedAt } : {}),
       });
     }
 

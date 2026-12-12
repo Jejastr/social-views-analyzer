@@ -29,11 +29,17 @@ export function MetaSettingsModal({
 }: MetaSettingsModalProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [hasSavedToken, setHasSavedToken] = useState(false);
-  const [newToken, setNewToken] = useState('');
-  const [clearToken, setClearToken] = useState(false);
+
+  const [hasSavedYtKey, setHasSavedYtKey] = useState(false);
+  const [newYtKey, setNewYtKey] = useState('');
+  const [clearYtKey, setClearYtKey] = useState(false);
+
+  const [hasSavedMetaToken, setHasSavedMetaToken] = useState(false);
+  const [newMetaToken, setNewMetaToken] = useState('');
+  const [clearMetaToken, setClearMetaToken] = useState(false);
   const [igAccountId, setIgAccountId] = useState('');
   const [fbPageId, setFbPageId] = useState('');
+
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -41,13 +47,16 @@ export function MetaSettingsModal({
       return;
     }
     setErrorMessage(null);
-    setNewToken('');
-    setClearToken(false);
+    setNewYtKey('');
+    setClearYtKey(false);
+    setNewMetaToken('');
+    setClearMetaToken(false);
     setIsLoading(true);
 
     fetchMetaSettings()
       .then((view) => {
-        setHasSavedToken(view.hasToken);
+        setHasSavedYtKey(view.hasYoutubeApiKey);
+        setHasSavedMetaToken(view.hasToken);
         setIgAccountId(view.instagramBusinessAccountId);
         setFbPageId(view.facebookPageId);
       })
@@ -68,19 +77,18 @@ export function MetaSettingsModal({
 
     try {
       const updated = await saveMetaSettings({
-        ...(newToken.trim().length > 0
-          ? { metaAccessToken: newToken.trim() }
+        ...(newYtKey.trim().length > 0 ? { youtubeApiKey: newYtKey.trim() } : {}),
+        ...(clearYtKey ? { clearYoutubeApiKey: true } : {}),
+        ...(newMetaToken.trim().length > 0
+          ? { metaAccessToken: newMetaToken.trim() }
           : {}),
-        ...(clearToken ? { clearToken: true } : {}),
+        ...(clearMetaToken ? { clearToken: true } : {}),
         instagramBusinessAccountId: igAccountId.trim(),
         facebookPageId: fbPageId.trim(),
       });
-      setHasSavedToken(updated.hasToken);
-      onSaved(
-        updated.hasToken
-          ? 'Налаштування Meta Graph API збережено локально.'
-          : 'Налаштування Meta оновлено.',
-      );
+      setHasSavedYtKey(updated.hasYoutubeApiKey);
+      setHasSavedMetaToken(updated.hasToken);
+      onSaved('Налаштування збережено локально.');
       onClose();
     } catch (error) {
       setErrorMessage(
@@ -103,7 +111,7 @@ export function MetaSettingsModal({
         <Group gap={8}>
           <Settings size={18} />
           <Text fw={700} size="md">
-            Налаштування Meta Graph API (опційно)
+            Налаштування
           </Text>
         </Group>
       }
@@ -112,7 +120,7 @@ export function MetaSettingsModal({
         <Group justify="center" py="lg" gap="xs">
           <Loader size="xs" />
           <Text size="sm" c="dimmed">
-            Перевіряємо налаштування...
+            Завантажуємо налаштування...
           </Text>
         </Group>
       ) : (
@@ -126,72 +134,124 @@ export function MetaSettingsModal({
               icon={<KeyRound size={15} />}
             >
               <Text size="xs">
-                Ці налаштування потрібні <b>лише</b> якщо ви хочете повністю
-                автоматичне оновлення професійних акаунтів Instagram / Facebook
-                через офіційний Meta Graph API. Для щоденної роботи без токенів
-                достатньо закладки <b>«Порахувати Reels»</b>.
+                Програма працює з коробки без жодних ключів. Якщо у вас багато
+                великих YouTube-каналів (100+ Shorts), безкоштовний ключ{' '}
+                <b>YouTube Data API v3</b> дозволяє збирати по 50 відео за 1 запит
+                миттєво та без лімітів.
               </Text>
             </Alert>
 
             <Group justify="space-between" align="center">
               <Text size="xs" fw={600}>
-                Статус ключа доступу:
+                Ключ YouTube Data API (необов’язково):
               </Text>
               <Badge
                 size="sm"
                 variant="light"
-                color={hasSavedToken ? 'teal' : 'gray'}
+                color={hasSavedYtKey ? 'teal' : 'gray'}
               >
-                {hasSavedToken ? 'Ключ збережено локально' : 'Не підключено'}
+                {hasSavedYtKey ? 'Підключено' : 'Не використовується'}
               </Badge>
             </Group>
 
             <PasswordInput
               label={
-                hasSavedToken
-                  ? 'Новий Meta Access Token (залиште порожнім, щоб не змінювати)'
-                  : 'Meta Access Token'
+                hasSavedYtKey
+                  ? 'Новий ключ YouTube Data API (залиште порожнім, щоб не змінювати)'
+                  : 'Ключ YouTube Data API'
               }
-              name="metaAccessToken"
-              placeholder="EAAB..."
+              name="youtubeApiKey"
+              placeholder="AIzaSy..."
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
-              disabled={clearToken}
-              value={newToken}
-              onChange={(e) => setNewToken(e.currentTarget.value)}
+              disabled={clearYtKey}
+              value={newYtKey}
+              onChange={(e) => setNewYtKey(e.currentTarget.value)}
             />
 
-            {hasSavedToken && (
+            {hasSavedYtKey && (
               <Checkbox
-                name="clearMetaToken"
-                label="Видалити збережений ключ доступу з цього комп’ютера"
-                checked={clearToken}
-                onChange={(e) => setClearToken(e.currentTarget.checked)}
+                name="clearYoutubeApiKey"
+                label="Видалити збережений ключ YouTube API"
+                checked={clearYtKey}
+                onChange={(e) => setClearYtKey(e.currentTarget.checked)}
               />
             )}
 
-            <TextInput
-              label="ID бізнес-акаунта Instagram (необов’язково)"
-              name="instagramBusinessAccountId"
-              placeholder="Наприклад: 17841400000000000"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={igAccountId}
-              onChange={(e) => setIgAccountId(e.currentTarget.value)}
-            />
+            {/* Meta Graph API tucked cleanly inside collapsed native <details> */}
+            <details className="yt-info-details">
+              <summary>
+                Додатково: Meta Graph API (для бізнес-акаунтів Instagram /
+                Facebook)
+              </summary>
 
-            <TextInput
-              label="ID сторінки Facebook (необов’язково)"
-              name="facebookPageId"
-              placeholder="Наприклад: 10008899776655"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={fbPageId}
-              onChange={(e) => setFbPageId(e.currentTarget.value)}
-            />
+              <Stack gap="sm" mt="xs">
+                <Group justify="space-between" align="center">
+                  <Text size="xs" c="dimmed">
+                    Статус Meta API:
+                  </Text>
+                  <Badge
+                    size="xs"
+                    variant="light"
+                    color={hasSavedMetaToken ? 'teal' : 'gray'}
+                  >
+                    {hasSavedMetaToken ? 'Ключ збережено' : 'Не підключено'}
+                  </Badge>
+                </Group>
+
+                <PasswordInput
+                  size="xs"
+                  label={
+                    hasSavedMetaToken
+                      ? 'Новий Meta Access Token'
+                      : 'Meta Access Token'
+                  }
+                  name="metaAccessToken"
+                  placeholder="EAAB..."
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  disabled={clearMetaToken}
+                  value={newMetaToken}
+                  onChange={(e) => setNewMetaToken(e.currentTarget.value)}
+                />
+
+                {hasSavedMetaToken && (
+                  <Checkbox
+                    size="xs"
+                    name="clearMetaToken"
+                    label="Видалити збережений ключ Meta API"
+                    checked={clearMetaToken}
+                    onChange={(e) => setClearMetaToken(e.currentTarget.checked)}
+                  />
+                )}
+
+                <TextInput
+                  size="xs"
+                  label="ID бізнес-акаунта Instagram"
+                  name="instagramBusinessAccountId"
+                  placeholder="17841400000000000"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={igAccountId}
+                  onChange={(e) => setIgAccountId(e.currentTarget.value)}
+                />
+
+                <TextInput
+                  size="xs"
+                  label="ID сторінки Facebook"
+                  name="facebookPageId"
+                  placeholder="10008899776655"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={fbPageId}
+                  onChange={(e) => setFbPageId(e.currentTarget.value)}
+                />
+              </Stack>
+            </details>
 
             {errorMessage && (
               <Text size="xs" c="red" role="alert">
@@ -209,7 +269,7 @@ export function MetaSettingsModal({
                 Скасувати
               </Button>
               <Button type="submit" loading={isSaving}>
-                Зберегти локально
+                Зберегти
               </Button>
             </Group>
           </Stack>

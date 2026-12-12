@@ -6,6 +6,7 @@ import { PlatformAdapterError, type AdapterProvider } from './types.js';
 
 export interface AutoScanOptions {
   scannedAt?: string;
+  allowPartialDrop?: boolean;
 }
 
 export interface AutoScanResult {
@@ -44,6 +45,24 @@ export class AccountScannerService {
 
     const adapter = this.registry.getAdapter(account.platform);
     const fetched = await adapter.fetchVideos(account.url);
+
+    if (options.allowPartialDrop !== true) {
+      const previous = this.repository.getAccountOverview(account.id)?.latestSnapshot;
+      if (
+        previous !== null &&
+        previous !== undefined &&
+        previous.videoCount >= 10 &&
+        fetched.videos.length < Math.floor(previous.videoCount * 0.5)
+      ) {
+        throw new PlatformAdapterError({
+          code: 'RATE_LIMITED',
+          platform: account.platform,
+          message: `Truncated auto scan blocked for account ${String(account.id)}: received ${String(fetched.videos.length)} videos vs previous ${String(previous.videoCount)}.`,
+          userMessageUk: `Соцмережа повернула лише ${String(fetched.videos.length)} відео замість попередніх ${String(previous.videoCount)} (тимчасове обмеження на стороні сайту). Попередні точні дані збережено — зачекайте 1–2 хвилини та спробуйте ще раз.`,
+          fallbackRecommended: false,
+        });
+      }
+    }
 
     const snapshot = this.repository.createSnapshot({
       accountId: account.id,

@@ -53,7 +53,8 @@ export function initializeSchema(db: DatabaseSync): void {
       title TEXT,
       url TEXT,
       views INTEGER NOT NULL,
-      is_pinned INTEGER NOT NULL DEFAULT 0
+      is_pinned INTEGER NOT NULL DEFAULT 0,
+      published_at TEXT
     );
   `);
 
@@ -70,6 +71,14 @@ export function initializeSchema(db: DatabaseSync): void {
   const hasProjectName = accountColumns.some((col) => col.name === 'project_name');
   if (!hasProjectName) {
     db.exec('ALTER TABLE accounts ADD COLUMN project_name TEXT;');
+  }
+
+  const videoColumns = db
+    .prepare('PRAGMA table_info(videos)')
+    .all() as unknown as PragmaColumnRow[];
+  const hasPublishedAt = videoColumns.some((col) => col.name === 'published_at');
+  if (!hasPublishedAt) {
+    db.exec('ALTER TABLE videos ADD COLUMN published_at TEXT;');
   }
 
   db.exec(`

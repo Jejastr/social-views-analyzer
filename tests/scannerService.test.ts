@@ -128,4 +128,48 @@ describe('AccountScannerService & AdapterRegistry', () => {
       scanner.scanAccountFallback(account.id, 'Просто текст без жодних чисел переглядів'),
     ).toThrowError(/не знайдено|zero view counts/i);
   });
+
+  it('blocks truncated auto scans (< 50% of previous videoCount when >= 10) to preserve accurate snapshots', async () => {
+    const repo = createMemoryRepo();
+    let returnCount = 20;
+
+    const registry = createDefaultAdapterRegistry({
+      execCommand: async () => ({
+        stdout: Array.from({ length: returnCount }, (_, idx) =>
+          JSON.stringify({
+            id: `tt_${String(idx)}`,
+            title: `Clip ${String(idx)}`,
+            view_count: 5_000,
+            upload_date: '20261210',
+          }),
+        ).join('\n'),
+        stderr: '',
+      }),
+    });
+
+    const account = repo.createAccount({
+      name: 'TikTok 20 Videos',
+      url: 'https://www.tiktok.com/@creator20',
+    });
+    const scanner = new AccountScannerService(repo, registry);
+
+    const initial = await scanner.scanAccountAuto(account.id);
+    expect(initial.snapshot.videoCount).toBe(20);
+    expect(initial.snapshot.totalViews).toBe(100_000);
+    expect(repo.getSnapshotVideos(initial.snapshot.id)[0]?.publishedAt).toBe(
+      '2026-12-10',
+    );
+
+    // Simulate TikTok cutting pagination off at 6 videos (< 50% of 20)
+    returnCount = 6;
+    await expect(scanner.scanAccountAuto(account.id)).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      platform: 'tiktok',
+    });
+
+    // Previous 20-video snapshot remains untouched!
+    const overview = repo.getAccountOverview(account.id);
+    expect(overview?.latestSnapshot?.videoCount).toBe(20);
+    expect(overview?.latestSnapshot?.totalViews).toBe(100_000);
+  });
 });

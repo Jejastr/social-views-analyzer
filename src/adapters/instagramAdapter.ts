@@ -247,13 +247,13 @@ export class InstagramAdapter implements PlatformAdapter {
         message:
           'META_ACCESS_TOKEN or INSTAGRAM_BUSINESS_ACCOUNT_ID is not configured.',
         userMessageUk:
-          'Instagram не віддає перегляди автоматично без входу. Натисніть «Порахувати Reels в 1 клік» за допомогою закладки браузера або підключіть бізнес-доступ у налаштуваннях.',
+          'Instagram не віддає перегляди автоматично без входу. Натисніть «Порахувати Reels в 1 клік» за допомогою закладки браузера.',
         fallbackRecommended: true,
       });
     }
 
     const fields =
-      'id,caption,media_type,media_product_type,permalink,play_count,insights.metric(plays,views)';
+      'id,caption,media_type,media_product_type,permalink,timestamp,play_count,insights.metric(plays,views)';
     let nextUrl: string | undefined =
       `https://graph.facebook.com/${encodeURIComponent(this.graphApiVersion)}/${encodeURIComponent(activeAccountId)}/media?fields=${encodeURIComponent(fields)}&limit=50`;
 
@@ -305,12 +305,17 @@ export class InstagramAdapter implements PlatformAdapter {
           typeof rawItem.permalink === 'string' && rawItem.permalink.trim()
             ? rawItem.permalink.trim()
             : undefined;
+        const publishedAt =
+          typeof rawItem.timestamp === 'string' && rawItem.timestamp.trim()
+            ? rawItem.timestamp.trim()
+            : undefined;
 
         videos.push({
           views,
           ...(id !== undefined ? { externalId: id } : {}),
           ...(title !== undefined ? { title } : {}),
           ...(permalink !== undefined ? { url: permalink } : {}),
+          ...(publishedAt !== undefined ? { publishedAt } : {}),
         });
       }
 
