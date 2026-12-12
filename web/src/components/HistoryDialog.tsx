@@ -863,13 +863,7 @@ export function HistoryDialog({
                                       href={vid.url}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      style={{
-                                        color: 'inherit',
-                                        textDecoration: 'none',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: 6,
-                                      }}
+                                      className="obsidian-video-link"
                                     >
                                       <Text size="sm" fw={500} span>
                                         {vid.title ??
@@ -877,8 +871,8 @@ export function HistoryDialog({
                                       </Text>
                                       <ExternalLink
                                         size={12}
-                                        opacity={0.45}
-                                        style={{ flexShrink: 0 }}
+                                        className="obsidian-video-link-icon"
+                                        aria-hidden="true"
                                       />
                                     </a>
                                   ) : (
