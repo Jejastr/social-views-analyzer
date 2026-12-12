@@ -718,3 +718,91 @@ body {
   outline: 2px solid #fbbf24;
   outline-offset: 2px;
 }
+
+/* v1.4 Project Merge Fieldset & Accessible Checkbox Rows */
+.obsidian-merge-fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.obsidian-merge-legend {
+  padding: 0;
+  margin-block-end: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--obsidian-fg);
+}
+
+.obsidian-merge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-block-size: 46px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--obsidian-border);
+  background-color: var(--obsidian-card);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.obsidian-merge-row:hover {
+  background-color: var(--obsidian-card-hover);
+  border-color: var(--obsidian-border-hover);
+}
+
+.obsidian-merge-row:has(> div > .obsidian-native-checkbox:checked),
+.obsidian-merge-row:has(.obsidian-native-checkbox:checked) {
+  border-color: rgba(251, 191, 36, 0.55);
+  background-color: rgba(245, 158, 11, 0.08);
+}
+
+.obsidian-native-checkbox {
+  accent-color: #fbbf24;
+  inline-size: 1.15rem;
+  aspect-ratio: 1;
+  margin: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.obsidian-native-checkbox:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+/* v1.4 Draggable Reels Bookmarklet Pill */
+.obsidian-bookmarklet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 13px;
+  background-color: var(--obsidian-accent-bg);
+  color: var(--obsidian-accent-fg);
+  font-weight: 700;
+  font-size: 13.5px;
+  text-decoration: none;
+  cursor: grab;
+  box-shadow: var(--obsidian-shadow);
+  border: 1px solid transparent;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+.obsidian-bookmarklet-pill:hover {
+  background-color: var(--obsidian-accent-bg-hover);
+  transform: translateY(-1px);
+}
+
+.obsidian-bookmarklet-pill:active {
+  cursor: grabbing;
+}
+
+.obsidian-bookmarklet-pill:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}

@@ -9,11 +9,13 @@ import {
   Tooltip,
 } from '@mantine/core';
 import {
+  Bookmark,
   FolderPlus,
   Inbox,
   Layers,
   MoreHorizontal,
   Pencil,
+  Settings,
   Trash2,
 } from 'lucide-react';
 
@@ -35,6 +37,8 @@ export interface FolderSidebarProps {
   onCreateFolder: () => void;
   onEditFolder: (folder: Folder) => void;
   onDeleteFolder: (folder: Folder) => void;
+  onOpenBookmarkletModal: () => void;
+  onOpenMetaSettings: () => void;
 }
 
 export function FolderSidebar({
@@ -47,6 +51,8 @@ export function FolderSidebar({
   onCreateFolder,
   onEditFolder,
   onDeleteFolder,
+  onOpenBookmarkletModal,
+  onOpenMetaSettings,
 }: FolderSidebarProps) {
   return (
     <div className="obsidian-rail-outer">
@@ -219,11 +225,7 @@ export function FolderSidebar({
             </Text>
           </div>
 
-          <div
-            style={{
-              padding: '0 10px 10px',
-            }}
-          >
+          <Stack gap={2} px={10} pb={10}>
             <Button
               variant="subtle"
               color="gray"
@@ -235,7 +237,29 @@ export function FolderSidebar({
             >
               Нова папка / ГЕО
             </Button>
-          </div>
+            <Button
+              variant="subtle"
+              color="gray"
+              justify="flex-start"
+              fullWidth
+              size="xs"
+              leftSection={<Bookmark size={14} />}
+              onClick={onOpenBookmarkletModal}
+            >
+              Закладка Reels (IG/FB)
+            </Button>
+            <Button
+              variant="subtle"
+              color="gray"
+              justify="flex-start"
+              fullWidth
+              size="xs"
+              leftSection={<Settings size={14} />}
+              onClick={onOpenMetaSettings}
+            >
+              Налаштування Meta API
+            </Button>
+          </Stack>
         </div>
       </Stack>
     </div>

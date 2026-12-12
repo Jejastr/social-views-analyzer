@@ -22,8 +22,10 @@ import {
   type Platform,
   type UpdateAccountInput,
   type UpdateFolderInput,
+  type VideoEntry,
 } from '../core/types.js';
 import { AnalyticsRepository } from '../db/repository.js';
+import { readMetaSettings, writeMetaSettings } from './envSettings.js';
 
 export interface BuildServerOptions {
   repository?: AnalyticsRepository;
@@ -31,6 +33,7 @@ export interface BuildServerOptions {
   scannerService?: AccountScannerService;
   checkYtDlpFn?: () => Promise<YtDlpStatus>;
   installYtDlpFn?: () => Promise<YtDlpStatus>;
+  envFilePath?: string;
   dbPath?: string;
   staticDir?: string;
   logger?: boolean;
@@ -80,6 +83,65 @@ function parseOptionalProjectName(
   }
   const trimmed = raw.trim();
   return { valid: true, value: trimmed.length > 0 ? trimmed : null };
+}
+
+function parseImportedVideoEntries(rawVideos: unknown): VideoEntry[] | null {
+  if (!Array.isArray(rawVideos) || rawVideos.length === 0 || rawVideos.length > 2000) {
+    return null;
+  }
+
+  const parsed: VideoEntry[] = [];
+  for (const item of rawVideos) {
+    if (!isRecord(item)) {
+      return null;
+    }
+    const rawViews = item.views;
+    if (
+      typeof rawViews !== 'number' ||
+      !Number.isFinite(rawViews) ||
+      rawViews < 0
+    ) {
+      return null;
+    }
+
+    const title =
+      typeof item.title === 'string' && item.title.trim().length > 0
+        ? item.title.trim().slice(0, 240)
+        : undefined;
+    const url =
+      typeof item.url === 'string' && item.url.trim().length > 0
+        ? item.url.trim().slice(0, 600)
+        : undefined;
+    const isPinned = item.isPinned === true;
+
+    parsed.push({
+      views: Math.round(rawViews),
+      ...(title !== undefined ? { title } : {}),
+      ...(url !== undefined ? { url } : {}),
+      ...(isPinned ? { isPinned: true } : {}),
+    });
+  }
+
+  return parsed;
+}
+
+const SVA_CLIPBOARD_PREFIX = 'SVA_IMPORT_V1:';
+
+function tryParseClipboardImportText(rawText: string): VideoEntry[] | null {
+  const trimmed = rawText.trim();
+  if (!trimmed.startsWith(SVA_CLIPBOARD_PREFIX)) {
+    return null;
+  }
+  const jsonPart = trimmed.slice(SVA_CLIPBOARD_PREFIX.length).trim();
+  try {
+    const parsed: unknown = JSON.parse(jsonPart);
+    if (!isRecord(parsed)) {
+      return null;
+    }
+    return parseImportedVideoEntries(parsed.videos);
+  } catch {
+    return null;
+  }
 }
 
 function translateAccountValidationError(error: unknown): string {
@@ -136,6 +198,65 @@ export async function buildServer(
       installed: status.installed,
       version: status.version,
     };
+  });
+
+  app.get('/api/settings/meta', async () =>
+    readMetaSettings(
+      options.envFilePath !== undefined
+        ? { envFilePath: options.envFilePath }
+        : undefined,
+    ),
+  );
+
+  app.post('/api/settings/meta', async (request, reply) => {
+    if (!isRecord(request.body)) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Некоректні дані налаштувань.',
+        },
+      });
+    }
+
+    const rawToken = request.body.metaAccessToken;
+    const rawClear = request.body.clearToken;
+    const rawIgId = request.body.instagramBusinessAccountId;
+    const rawFbId = request.body.facebookPageId;
+
+    if (
+      (rawToken !== undefined && typeof rawToken !== 'string') ||
+      (rawIgId !== undefined && typeof rawIgId !== 'string') ||
+      (rawFbId !== undefined && typeof rawFbId !== 'string')
+    ) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Перевірте текстові поля налаштувань.',
+        },
+      });
+    }
+
+    try {
+      const updated = writeMetaSettings(
+        {
+          ...(rawToken !== undefined ? { metaAccessToken: rawToken } : {}),
+          ...(rawClear === true ? { clearToken: true } : {}),
+          ...(rawIgId !== undefined ? { instagramBusinessAccountId: rawIgId } : {}),
+          ...(rawFbId !== undefined ? { facebookPageId: rawFbId } : {}),
+        },
+        options.envFilePath !== undefined
+          ? { envFilePath: options.envFilePath }
+          : undefined,
+      );
+      return reply.code(200).send(updated);
+    } catch {
+      return reply.code(500).send({
+        error: {
+          code: 'SETTINGS_WRITE_FAILED',
+          userMessageUk: 'Не вдалося зберегти налаштування на диск.',
+        },
+      });
+    }
   });
 
   app.post('/api/tools/yt-dlp/install', async (_request, reply) => {
@@ -554,6 +675,31 @@ export async function buildServer(
       }
 
       const excludePinned = request.body.excludePinned === true;
+      const structuredImport = tryParseClipboardImportText(request.body.rawText);
+      if (structuredImport !== null) {
+        const filteredVideos = excludePinned
+          ? structuredImport.filter((v) => !v.isPinned)
+          : structuredImport;
+        if (filteredVideos.length === 0) {
+          return reply.code(422).send({
+            error: {
+              code: 'PARSE_ERROR',
+              platform: account.platform,
+              userMessageUk: 'Список імпортованих відео порожній.',
+              fallbackRecommended: true,
+            },
+          });
+        }
+        const snapshot = repository.createSnapshot({
+          accountId: id,
+          source: 'fallback',
+          videos: filteredVideos,
+        });
+        return reply.code(200).send({
+          snapshot,
+          ignoredHeaderStats: 0,
+        });
+      }
 
       try {
         const result = scanner.scanAccountFallback(id, request.body.rawText, {
@@ -571,13 +717,66 @@ export async function buildServer(
             },
           });
         }
-        return reply.code(500).send({
+      return reply.code(500).send({
           error: {
             code: 'INTERNAL_ERROR',
             userMessageUk: 'Сталася помилка під час обробки вставленого тексту.',
           },
         });
       }
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/api/accounts/:id/scan/imported',
+    async (request, reply) => {
+      const id = parsePositiveId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk: 'Некоректний ідентифікатор сторінки.',
+          },
+        });
+      }
+
+      const account = repository.getAccountById(id);
+      if (account === null) {
+        return reply.code(404).send({
+          error: {
+            code: 'NOT_FOUND',
+            userMessageUk: 'Сторінку не знайдено.',
+          },
+        });
+      }
+
+      if (!isRecord(request.body)) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk: 'Не передано список відео для збереження.',
+          },
+        });
+      }
+
+      const videos = parseImportedVideoEntries(request.body.videos);
+      if (videos === null) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk:
+              'Не вдалося розпізнати список відео. Прокрутіть вкладку Reels у браузері та спробуйте ще раз.',
+          },
+        });
+      }
+
+      const snapshot = repository.createSnapshot({
+        accountId: id,
+        source: 'fallback',
+        videos,
+      });
+
+      return reply.code(200).send({ snapshot });
     },
   );
 

@@ -200,13 +200,17 @@ export class InstagramAdapter implements PlatformAdapter {
   public readonly platform = 'instagram' as const;
 
   private readonly metaAccessToken: string | undefined;
+  private readonly hasExplicitToken: boolean;
   private readonly instagramBusinessAccountId: string | undefined;
+  private readonly hasExplicitAccountId: boolean;
   private readonly graphApiVersion: string;
   private readonly fetchFn: FetchLike;
   private readonly maxPages: number;
 
   public constructor(options: InstagramAdapterOptions = {}) {
+    this.hasExplicitToken = options.metaAccessToken !== undefined;
     this.metaAccessToken = options.metaAccessToken?.trim() || undefined;
+    this.hasExplicitAccountId = options.instagramBusinessAccountId !== undefined;
     this.instagramBusinessAccountId =
       options.instagramBusinessAccountId?.trim() || undefined;
     this.graphApiVersion = options.graphApiVersion?.trim() || DEFAULT_GRAPH_VERSION;
@@ -229,14 +233,21 @@ export class InstagramAdapter implements PlatformAdapter {
       });
     }
 
-    if (!this.metaAccessToken || !this.instagramBusinessAccountId) {
+    const activeToken = this.hasExplicitToken
+      ? this.metaAccessToken
+      : (process.env.META_ACCESS_TOKEN?.trim() || undefined);
+    const activeAccountId = this.hasExplicitAccountId
+      ? this.instagramBusinessAccountId
+      : (process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID?.trim() || undefined);
+
+    if (!activeToken || !activeAccountId) {
       throw new PlatformAdapterError({
         code: 'CONFIG_MISSING',
         platform: 'instagram',
         message:
           'META_ACCESS_TOKEN or INSTAGRAM_BUSINESS_ACCOUNT_ID is not configured.',
         userMessageUk:
-          'Instagram не віддає перегляди автоматично без підключеного бізнес-доступу. Ви можете порахувати всі перегляди за 5 секунд зі скопійованої сторінки.',
+          'Instagram не віддає перегляди автоматично без входу. Натисніть «Порахувати Reels в 1 клік» за допомогою закладки браузера або підключіть бізнес-доступ у налаштуваннях.',
         fallbackRecommended: true,
       });
     }
@@ -244,7 +255,7 @@ export class InstagramAdapter implements PlatformAdapter {
     const fields =
       'id,caption,media_type,media_product_type,permalink,play_count,insights.metric(plays,views)';
     let nextUrl: string | undefined =
-      `https://graph.facebook.com/${encodeURIComponent(this.graphApiVersion)}/${encodeURIComponent(this.instagramBusinessAccountId)}/media?fields=${encodeURIComponent(fields)}&limit=50`;
+      `https://graph.facebook.com/${encodeURIComponent(this.graphApiVersion)}/${encodeURIComponent(activeAccountId)}/media?fields=${encodeURIComponent(fields)}&limit=50`;
 
     const videos: VideoEntry[] = [];
     const warnings: string[] = [];
@@ -255,7 +266,7 @@ export class InstagramAdapter implements PlatformAdapter {
       const payload = await fetchMetaGraphPage(
         this.fetchFn,
         nextUrl,
-        this.metaAccessToken,
+        activeToken,
         'instagram',
       );
 

@@ -10,6 +10,7 @@ import {
 } from '@mantine/core';
 import {
   AlertCircle,
+  Bookmark,
   Check,
   ChevronRight,
   ClipboardPaste,
@@ -52,6 +53,7 @@ export interface AccountsTableViewProps {
   onMoveToFolder: (account: Account, folderId: number | null) => void;
   onAssignProject: (account: Account, projectName: string | null) => void;
   onOpenFallback: (account: Account) => void;
+  onOpenBookmarkletModal: () => void;
   onEdit: (account: Account) => void;
   onDelete: (account: Account) => void;
 }
@@ -71,6 +73,7 @@ export function AccountsTableView({
   onMoveToFolder,
   onAssignProject,
   onOpenFallback,
+  onOpenBookmarkletModal,
   onEdit,
   onDelete,
 }: AccountsTableViewProps) {
@@ -113,6 +116,7 @@ export function AccountsTableView({
               onMoveToFolder={onMoveToFolder}
               onAssignProject={onAssignProject}
               onOpenFallback={onOpenFallback}
+              onOpenBookmarkletModal={onOpenBookmarkletModal}
               onEdit={onEdit}
               onDelete={onDelete}
             />
@@ -419,14 +423,26 @@ export function AccountsTableView({
                     </Button>
                   ) : (
                     notice.fallbackRecommended && (
-                      <Button
-                        size="compact-xs"
-                        variant="default"
-                        leftSection={<ClipboardPaste size={13} />}
-                        onClick={() => onOpenFallback(account)}
-                      >
-                        Порахувати зі скопійованої сторінки
-                      </Button>
+                      <Group gap={6} wrap="wrap">
+                        {(account.platform === 'instagram' ||
+                          account.platform === 'facebook') && (
+                          <Button
+                            size="compact-xs"
+                            leftSection={<Bookmark size={13} />}
+                            onClick={onOpenBookmarkletModal}
+                          >
+                            Порахувати Reels в 1 клік
+                          </Button>
+                        )}
+                        <Button
+                          size="compact-xs"
+                          variant="default"
+                          leftSection={<ClipboardPaste size={13} />}
+                          onClick={() => onOpenFallback(account)}
+                        >
+                          Вставити текст
+                        </Button>
+                      </Group>
                     )
                   )}
                 </Group>

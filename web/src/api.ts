@@ -6,6 +6,9 @@ import type {
   FallbackScanResponse,
   Folder,
   FolderColor,
+  ImportedScanResponse,
+  ImportedVideoPayloadItem,
+  MetaSettingsView,
   Platform,
   SnapshotRecord,
   StoredVideoRecord,
@@ -192,5 +195,34 @@ export function fetchYtDlpStatus(): Promise<YtDlpToolStatus> {
 export function installYtDlpTool(): Promise<YtDlpToolStatus> {
   return requestJson<YtDlpToolStatus>('/api/tools/yt-dlp/install', {
     method: 'POST',
+  });
+}
+
+export function scanAccountImported(
+  accountId: number,
+  videos: readonly ImportedVideoPayloadItem[],
+): Promise<ImportedScanResponse> {
+  return requestJson<ImportedScanResponse>(
+    `/api/accounts/${String(accountId)}/scan/imported`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ videos }),
+    },
+  );
+}
+
+export function fetchMetaSettings(): Promise<MetaSettingsView> {
+  return requestJson<MetaSettingsView>('/api/settings/meta');
+}
+
+export function saveMetaSettings(input: {
+  metaAccessToken?: string;
+  clearToken?: boolean;
+  instagramBusinessAccountId?: string;
+  facebookPageId?: string;
+}): Promise<MetaSettingsView> {
+  return requestJson<MetaSettingsView>('/api/settings/meta', {
+    method: 'POST',
+    body: JSON.stringify(input),
   });
 }

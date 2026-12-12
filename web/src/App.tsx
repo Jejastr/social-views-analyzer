@@ -14,8 +14,10 @@ import {
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
+  Bookmark,
   CheckCircle2,
   Download,
+  Layers,
   Link2,
 } from 'lucide-react';
 import {
@@ -23,6 +25,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from 'react';
@@ -38,6 +41,7 @@ import {
   installYtDlpTool,
   scanAccountAuto,
   scanAccountFallback,
+  scanAccountImported,
   updateAccount,
   updateFolder,
 } from './api';
@@ -53,7 +57,10 @@ import {
 } from './components/FolderSidebar';
 import { GlobalStatsBar } from './components/GlobalStatsBar';
 import { HistoryDialog } from './components/HistoryDialog';
+import { MergeProjectModal } from './components/MergeProjectModal';
+import { MetaSettingsModal } from './components/MetaSettingsModal';
 import { ProjectGroupCard } from './components/ProjectGroupCard';
+import { ReelsBookmarkletModal } from './components/ReelsBookmarkletModal';
 import {
   ScopeFilterBar,
   type PlatformCountChip,
@@ -65,10 +72,20 @@ import type {
   FolderColor,
   Platform,
 } from './types';
-import { deriveAccountNameFromUrl, formatNumber } from './utils/format';
+import {
+  decodeBookmarkletImportPayload,
+  matchAccountForBookmarkletImport,
+  type BookmarkletImportPayload,
+} from './utils/bookmarklet';
+import {
+  deriveAccountNameFromUrl,
+  formatNumber,
+  PLATFORM_LABELS,
+} from './utils/format';
 import {
   collectDistinctProjectNames,
   groupAndSortAccounts,
+  normalizeProjectKey,
   type AccountSortBy,
 } from './utils/projects';
 
@@ -126,6 +143,18 @@ export function App() {
   const [editingFolder, setEditingFolder] = useState<Folder | null>(null);
   const [deletingFolder, setDeletingFolder] = useState<Folder | null>(null);
 
+  const [isMergeModalOpen, setIsMergeModalOpen] = useState(false);
+  const [isBookmarkletModalOpen, setIsBookmarkletModalOpen] = useState(false);
+  const [isMetaSettingsOpen, setIsMetaSettingsOpen] = useState(false);
+
+  const [pendingReelsImport, setPendingReelsImport] =
+    useState<BookmarkletImportPayload | null>(null);
+  const [needsImportTargetChoice, setNeedsImportTargetChoice] = useState(false);
+  const [importTargetAccountId, setImportTargetAccountId] = useState<string>('');
+  const [importNewAccountName, setImportNewAccountName] = useState<string>('');
+  const [isSavingImport, setIsSavingImport] = useState(false);
+  const autoImportHandledRef = useRef(false);
+
   const loadDashboard = useCallback(async () => {
     try {
       const data = await fetchDashboard();
@@ -147,6 +176,141 @@ export function App() {
       .then((res) => setYtDlpInstalled(res.installed))
       .catch(() => setYtDlpInstalled(null));
   }, [loadDashboard]);
+
+  // Listen for `#sva-import=<base64url>` from the 1-click Reels bookmarklet
+  useEffect(() => {
+    const consumeHashImport = (): void => {
+      const hash = window.location.hash;
+      if (!hash.includes('sva-import=')) {
+        return;
+      }
+      const decoded = decodeBookmarkletImportPayload(hash);
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}`,
+      );
+      if (decoded !== null) {
+        autoImportHandledRef.current = false;
+        setNeedsImportTargetChoice(false);
+        setPendingReelsImport(decoded);
+      } else {
+        setStatusMessage(
+          'Не вдалося розпізнати дані з закладки Reels. Прокрутіть сторінку Reels і спробуйте ще раз.',
+        );
+      }
+    };
+
+    consumeHashImport();
+    window.addEventListener('hashchange', consumeHashImport);
+    return () => window.removeEventListener('hashchange', consumeHashImport);
+  }, []);
+
+  // Auto-save Reels import when profile handle matches an existing account, or prompt 1-click destination choice
+  useEffect(() => {
+    if (
+      isInitialLoading ||
+      pendingReelsImport === null ||
+      autoImportHandledRef.current
+    ) {
+      return;
+    }
+    autoImportHandledRef.current = true;
+
+    const allAccounts = summary.accounts.map((a) => a.account);
+    const { exactMatch, platformCandidates } = matchAccountForBookmarkletImport(
+      pendingReelsImport,
+      allAccounts,
+    );
+
+    if (exactMatch !== null) {
+      setIsSavingImport(true);
+      scanAccountImported(exactMatch.id, pendingReelsImport.videos)
+        .then(async (res) => {
+          setCardNotices((prev) => {
+            const copy = { ...prev };
+            delete copy[exactMatch.id];
+            return copy;
+          });
+          setStatusMessage(
+            `Отримано з браузера для «${exactMatch.name}»: ${formatNumber(res.snapshot.totalViews)} переглядів (${formatNumber(res.snapshot.videoCount)} Reels).`,
+          );
+          setPendingReelsImport(null);
+          await loadDashboard();
+          setDrawerRefreshTrigger((n) => n + 1);
+        })
+        .catch((error: unknown) => {
+          setStatusMessage(
+            error instanceof Error
+              ? error.message
+              : 'Не вдалося зберегти перегляди Reels.',
+          );
+          setPendingReelsImport(null);
+        })
+        .finally(() => setIsSavingImport(false));
+    } else {
+      const firstCandidate = platformCandidates[0];
+      setImportTargetAccountId(firstCandidate ? String(firstCandidate.id) : 'new');
+      setImportNewAccountName(
+        deriveAccountNameFromUrl(pendingReelsImport.profileUrl),
+      );
+      setNeedsImportTargetChoice(true);
+    }
+  }, [isInitialLoading, pendingReelsImport, summary.accounts, loadDashboard]);
+
+  const handleConfirmManualReelsImport = async (): Promise<void> => {
+    if (!pendingReelsImport) {
+      return;
+    }
+    setIsSavingImport(true);
+    try {
+      let targetAccount: Account | null = null;
+      if (importTargetAccountId !== 'new') {
+        const idNum = Number(importTargetAccountId);
+        targetAccount =
+          summary.accounts.find((a) => a.account.id === idNum)?.account ?? null;
+      }
+
+      if (targetAccount === null) {
+        const nameToUse =
+          importNewAccountName.trim() ||
+          deriveAccountNameFromUrl(pendingReelsImport.profileUrl);
+        targetAccount = await createAccount({
+          name: nameToUse,
+          url: pendingReelsImport.profileUrl,
+          platform: pendingReelsImport.platform,
+          folderId: activeFilter.kind === 'folder' ? activeFilter.folderId : null,
+        });
+      }
+
+      const res = await scanAccountImported(
+        targetAccount.id,
+        pendingReelsImport.videos,
+      );
+      setCardNotices((prev) => {
+        const copy = { ...prev };
+        if (targetAccount) {
+          delete copy[targetAccount.id];
+        }
+        return copy;
+      });
+      setStatusMessage(
+        `Збережено для «${targetAccount.name}»: ${formatNumber(res.snapshot.totalViews)} переглядів (${formatNumber(res.snapshot.videoCount)} Reels).`,
+      );
+      setNeedsImportTargetChoice(false);
+      setPendingReelsImport(null);
+      await loadDashboard();
+      setDrawerRefreshTrigger((n) => n + 1);
+    } catch (error) {
+      setStatusMessage(
+        error instanceof Error
+          ? error.message
+          : 'Не вдалося зберегти імпортовані Reels.',
+      );
+    } finally {
+      setIsSavingImport(false);
+    }
+  };
 
   useEffect(() => {
     setSelectedPlatform('all');
@@ -480,6 +644,39 @@ export function App() {
     [loadDashboard],
   );
 
+  const handleApplyMerge = useCallback(
+    async ({
+      projectName,
+      selectedAccountIds,
+      previousProjectKey,
+    }: {
+      projectName: string;
+      selectedAccountIds: ReadonlySet<number>;
+      previousProjectKey: string | null;
+    }) => {
+      const updates: Promise<Account>[] = [];
+      for (const { account } of summary.accounts) {
+        const shouldBelong = selectedAccountIds.has(account.id);
+        const currentKey = normalizeProjectKey(account.projectName);
+        if (shouldBelong && account.projectName !== projectName) {
+          updates.push(updateAccount(account.id, { projectName }));
+        } else if (
+          !shouldBelong &&
+          previousProjectKey !== null &&
+          currentKey === previousProjectKey
+        ) {
+          updates.push(updateAccount(account.id, { projectName: null }));
+        }
+      }
+      await Promise.all(updates);
+      setStatusMessage(
+        `Об’єднано ${String(selectedAccountIds.size)} стор. у спільний проєкт «${projectName}».`,
+      );
+      await loadDashboard();
+    },
+    [summary.accounts, loadDashboard],
+  );
+
   const handleConfirmDeleteAccount = useCallback(async () => {
     if (!deletingAccount) {
       return;
@@ -561,6 +758,32 @@ export function App() {
     [foldersList],
   );
 
+  const importCandidateOptions = useMemo(() => {
+    if (!pendingReelsImport) {
+      return [];
+    }
+    const samePlatform = summary.accounts
+      .filter((a) => a.account.platform === pendingReelsImport.platform)
+      .map((a) => ({
+        value: String(a.account.id),
+        label: `${a.account.name} (${PLATFORM_LABELS[a.account.platform]})`,
+      }));
+    return [
+      ...samePlatform,
+      {
+        value: 'new',
+        label: `+ Створити нову сторінку (${PLATFORM_LABELS[pendingReelsImport.platform]})`,
+      },
+    ];
+  }, [pendingReelsImport, summary.accounts]);
+
+  const pendingImportTotalViews = useMemo(() => {
+    if (!pendingReelsImport) {
+      return 0;
+    }
+    return pendingReelsImport.videos.reduce((s, v) => s + v.views, 0);
+  }, [pendingReelsImport]);
+
   const sectionTitle =
     activeFilter.kind === 'all'
       ? 'Усі сторінки'
@@ -569,6 +792,14 @@ export function App() {
         : activeFolderObj?.name ?? 'Папка';
 
   const hasTypedUrl = quickUrl.trim().length > 0;
+  const hasIgOrFbAccounts = useMemo(
+    () =>
+      visibleAccounts.some(
+        (a) =>
+          a.account.platform === 'instagram' || a.account.platform === 'facebook',
+      ),
+    [visibleAccounts],
+  );
 
   return (
     <AppShell
@@ -617,6 +848,8 @@ export function App() {
             setIsFolderModalOpen(true);
           }}
           onDeleteFolder={(folder) => setDeletingFolder(folder)}
+          onOpenBookmarkletModal={() => setIsBookmarkletModalOpen(true)}
+          onOpenMetaSettings={() => setIsMetaSettingsOpen(true)}
         />
       </AppShell.Navbar>
 
@@ -803,10 +1036,39 @@ export function App() {
             </div>
           ) : (
             <>
-              <Text size="xs" c="dimmed" px={4}>
-                Натисніть на будь-яку картку (або розгорніть спільний проєкт), щоб відкрити
-                список усіх відео, графік росту та історію підрахунків
-              </Text>
+              <Group justify="space-between" align="center" px={4} gap="xs" wrap="wrap">
+                <Text size="xs" c="dimmed">
+                  Натисніть на будь-яку картку (або розгорніть спільний проєкт), щоб
+                  переглянути всі відео та графік росту
+                </Text>
+
+                <Group gap={6} wrap="wrap">
+                  {hasIgOrFbAccounts && (
+                    <Button
+                      type="button"
+                      size="compact-xs"
+                      variant="subtle"
+                      color="gray"
+                      leftSection={<Bookmark size={13} />}
+                      onClick={() => setIsBookmarkletModalOpen(true)}
+                    >
+                      Закладка Reels (IG/FB)
+                    </Button>
+                  )}
+
+                  {summary.totalAccounts >= 2 && (
+                    <Button
+                      type="button"
+                      size="compact-xs"
+                      variant="default"
+                      leftSection={<Layers size={13} />}
+                      onClick={() => setIsMergeModalOpen(true)}
+                    >
+                      Об’єднати в проєкт
+                    </Button>
+                  )}
+                </Group>
+              </Group>
 
               {viewMode === 'table' ? (
                 <AccountsTableView
@@ -824,6 +1086,7 @@ export function App() {
                   onMoveToFolder={(acc, fid) => void handleMoveToFolder(acc, fid)}
                   onAssignProject={(acc, proj) => void handleAssignProject(acc, proj)}
                   onOpenFallback={(acc) => setFallbackAccount(acc)}
+                  onOpenBookmarkletModal={() => setIsBookmarkletModalOpen(true)}
                   onEdit={(acc) => {
                     setEditingAccount(acc);
                     setIsAccountFormOpen(true);
@@ -852,6 +1115,7 @@ export function App() {
                           void handleAssignProject(acc, proj)
                         }
                         onOpenFallback={(acc) => setFallbackAccount(acc)}
+                        onOpenBookmarkletModal={() => setIsBookmarkletModalOpen(true)}
                         onEdit={(acc) => {
                           setEditingAccount(acc);
                           setIsAccountFormOpen(true);
@@ -875,6 +1139,7 @@ export function App() {
                           void handleAssignProject(acc, proj)
                         }
                         onOpenFallback={(acc) => setFallbackAccount(acc)}
+                        onOpenBookmarkletModal={() => setIsBookmarkletModalOpen(true)}
                         onOpenDetails={(acc) => setDetailsAccount(acc)}
                         onEdit={(acc) => {
                           setEditingAccount(acc);
@@ -914,6 +1179,7 @@ export function App() {
         isOpen={fallbackAccount !== null}
         account={fallbackAccount}
         onClose={() => setFallbackAccount(null)}
+        onOpenBookmarkletModal={() => setIsBookmarkletModalOpen(true)}
         onSubmit={handleFallbackSubmit}
       />
 
@@ -925,6 +1191,89 @@ export function App() {
         onAutoScan={(acc) => void handleAutoScan(acc)}
         onClose={() => setDetailsAccount(null)}
       />
+
+      <MergeProjectModal
+        opened={isMergeModalOpen}
+        accounts={summary.accounts}
+        folders={foldersList}
+        existingProjects={existingProjects}
+        onClose={() => setIsMergeModalOpen(false)}
+        onApplyMerge={handleApplyMerge}
+      />
+
+      <ReelsBookmarkletModal
+        opened={isBookmarkletModalOpen}
+        onClose={() => setIsBookmarkletModalOpen(false)}
+      />
+
+      <MetaSettingsModal
+        opened={isMetaSettingsOpen}
+        onClose={() => setIsMetaSettingsOpen(false)}
+        onSaved={(msg) => setStatusMessage(msg)}
+      />
+
+      {/* 1-click destination choice when imported Reels profile URL isn't in DB yet */}
+      <Modal
+        opened={needsImportTargetChoice && pendingReelsImport !== null}
+        onClose={() => {
+          setNeedsImportTargetChoice(false);
+          setPendingReelsImport(null);
+        }}
+        centered
+        title={
+          <Text fw={700} size="md">
+            Зберегти отримані Reels ({pendingReelsImport?.videos.length ?? 0} відео)
+          </Text>
+        }
+      >
+        <Stack gap="md">
+          <Text size="xs" c="dimmed">
+            Закладка передала{' '}
+            <b>{formatNumber(pendingReelsImport?.videos.length ?? 0)} Reels</b> на
+            загальну суму <b>{formatNumber(pendingImportTotalViews)} переглядів</b>.
+            Оберіть, до якої сторінки зберегти цей підрахунок:
+          </Text>
+
+          <Select
+            label="Сторінка"
+            name="importTargetAccount"
+            data={importCandidateOptions}
+            value={importTargetAccountId}
+            onChange={(val) => setImportTargetAccountId(val ?? 'new')}
+          />
+
+          {importTargetAccountId === 'new' && (
+            <TextInput
+              label="Назва нової сторінки"
+              name="importNewAccountName"
+              required
+              value={importNewAccountName}
+              onChange={(e) => setImportNewAccountName(e.currentTarget.value)}
+            />
+          )}
+
+          <Group justify="flex-end">
+            <Button
+              type="button"
+              variant="default"
+              disabled={isSavingImport}
+              onClick={() => {
+                setNeedsImportTargetChoice(false);
+                setPendingReelsImport(null);
+              }}
+            >
+              Скасувати
+            </Button>
+            <Button
+              type="button"
+              loading={isSavingImport}
+              onClick={() => void handleConfirmManualReelsImport()}
+            >
+              Зберегти перегляди
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
 
       <Modal
         opened={deletingAccount !== null}

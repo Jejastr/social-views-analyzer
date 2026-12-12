@@ -52,13 +52,17 @@ export class FacebookAdapter implements PlatformAdapter {
   public readonly platform = 'facebook' as const;
 
   private readonly metaAccessToken: string | undefined;
+  private readonly hasExplicitToken: boolean;
   private readonly facebookPageId: string | undefined;
+  private readonly hasExplicitPageId: boolean;
   private readonly graphApiVersion: string;
   private readonly fetchFn: FetchLike;
   private readonly maxPages: number;
 
   public constructor(options: FacebookAdapterOptions = {}) {
+    this.hasExplicitToken = options.metaAccessToken !== undefined;
     this.metaAccessToken = options.metaAccessToken?.trim() || undefined;
+    this.hasExplicitPageId = options.facebookPageId !== undefined;
     this.facebookPageId = options.facebookPageId?.trim() || undefined;
     this.graphApiVersion = options.graphApiVersion?.trim() || DEFAULT_GRAPH_VERSION;
     this.fetchFn = options.fetchFn ?? globalThis.fetch;
@@ -80,20 +84,27 @@ export class FacebookAdapter implements PlatformAdapter {
       });
     }
 
-    if (!this.metaAccessToken || !this.facebookPageId) {
+    const activeToken = this.hasExplicitToken
+      ? this.metaAccessToken
+      : (process.env.META_ACCESS_TOKEN?.trim() || undefined);
+    const activePageId = this.hasExplicitPageId
+      ? this.facebookPageId
+      : (process.env.FACEBOOK_PAGE_ID?.trim() || undefined);
+
+    if (!activeToken || !activePageId) {
       throw new PlatformAdapterError({
         code: 'CONFIG_MISSING',
         platform: 'facebook',
         message: 'META_ACCESS_TOKEN or FACEBOOK_PAGE_ID is not configured.',
         userMessageUk:
-          'Facebook не віддає перегляди автоматично без підключеного бізнес-доступу. Ви можете порахувати всі перегляди за 5 секунд зі скопійованої сторінки.',
+          'Facebook не віддає перегляди автоматично без входу. Натисніть «Порахувати Reels в 1 клік» за допомогою закладки браузера або підключіть бізнес-доступ у налаштуваннях.',
         fallbackRecommended: true,
       });
     }
 
     const fields = 'id,description,permalink_url,views';
     let nextUrl: string | undefined =
-      `https://graph.facebook.com/${encodeURIComponent(this.graphApiVersion)}/${encodeURIComponent(this.facebookPageId)}/video_reels?fields=${encodeURIComponent(fields)}&limit=50`;
+      `https://graph.facebook.com/${encodeURIComponent(this.graphApiVersion)}/${encodeURIComponent(activePageId)}/video_reels?fields=${encodeURIComponent(fields)}&limit=50`;
 
     const videos: VideoEntry[] = [];
     const warnings: string[] = [];
@@ -104,7 +115,7 @@ export class FacebookAdapter implements PlatformAdapter {
       const payload = await fetchMetaGraphPage(
         this.fetchFn,
         nextUrl,
-        this.metaAccessToken,
+        activeToken,
         'facebook',
       );
 

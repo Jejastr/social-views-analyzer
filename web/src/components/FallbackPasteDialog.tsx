@@ -9,7 +9,7 @@ import {
   Text,
   Textarea,
 } from '@mantine/core';
-import { Info } from 'lucide-react';
+import { Bookmark, Info } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import type { Account } from '../types';
@@ -19,6 +19,7 @@ export interface FallbackPasteDialogProps {
   isOpen: boolean;
   account: Account | null;
   onClose: () => void;
+  onOpenBookmarkletModal: () => void;
   onSubmit: (
     accountId: number,
     data: { rawText: string; excludePinned: boolean },
@@ -29,6 +30,7 @@ export function FallbackPasteDialog({
   isOpen,
   account,
   onClose,
+  onOpenBookmarkletModal,
   onSubmit,
 }: FallbackPasteDialogProps) {
   const [rawText, setRawText] = useState('');
@@ -80,6 +82,36 @@ export function FallbackPasteDialog({
     >
       <form onSubmit={(e) => void handleSubmit(e)}>
         <Stack gap="md">
+          {account &&
+            (account.platform === 'instagram' ||
+              account.platform === 'facebook') && (
+              <Alert
+                variant="light"
+                color="yellow"
+                radius="md"
+                icon={<Bookmark size={16} />}
+              >
+                <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+                  <Text size="xs" style={{ flex: 1, minWidth: 200 }}>
+                    <b>Порада для Instagram та Facebook Reels:</b> звичайне{' '}
+                    <b>Ctrl+A</b> на цих сайтах часто не копіює цифри переглядів.
+                    Використайте нашу закладку для збору в 1 клік:
+                  </Text>
+                  <Button
+                    type="button"
+                    size="compact-xs"
+                    leftSection={<Bookmark size={13} />}
+                    onClick={() => {
+                      onClose();
+                      onOpenBookmarkletModal();
+                    }}
+                  >
+                    Закладка «Порахувати Reels»
+                  </Button>
+                </Group>
+              </Alert>
+            )}
+
           <Alert variant="light" color="blue" icon={<Info size={16} />}>
             <Text size="xs" fw={600} mb={4}>
               Якщо соцмережа просить вхід, порахуйте перегляди за 5 секунд:

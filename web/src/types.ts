@@ -111,3 +111,20 @@ export interface YtDlpToolStatus {
   installed: boolean;
   version: string | null;
 }
+
+export interface ImportedVideoPayloadItem {
+  title?: string;
+  url?: string;
+  views: number;
+  isPinned?: boolean;
+}
+
+export interface ImportedScanResponse {
+  snapshot: SnapshotRecord;
+}
+
+export interface MetaSettingsView {
+  hasToken: boolean;
+  instagramBusinessAccountId: string;
+  facebookPageId: string;
+}
