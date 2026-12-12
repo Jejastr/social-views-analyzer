@@ -188,6 +188,12 @@ export function fetchSnapshotVideos(snapshotId: number): Promise<StoredVideoReco
   return requestJson<StoredVideoRecord[]>(`/api/snapshots/${String(snapshotId)}/videos`);
 }
 
+export function deleteSnapshot(snapshotId: number): Promise<void> {
+  return requestJson<void>(`/api/snapshots/${String(snapshotId)}`, {
+    method: 'DELETE',
+  });
+}
+
 export function fetchYtDlpStatus(): Promise<YtDlpToolStatus> {
   return requestJson<YtDlpToolStatus>('/api/tools/yt-dlp');
 }
@@ -216,6 +222,8 @@ export function fetchMetaSettings(): Promise<MetaSettingsView> {
 }
 
 export function saveMetaSettings(input: {
+  youtubeApiKey?: string;
+  clearYoutubeApiKey?: boolean;
   metaAccessToken?: string;
   clearToken?: boolean;
   instagramBusinessAccountId?: string;

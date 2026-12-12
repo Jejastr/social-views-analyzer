@@ -3,6 +3,7 @@ import type {
   Folder,
   StoredVideoRecord,
 } from '../types.js';
+import { formatCalendarDateUk } from './dateFilter.js';
 import {
   formatDateTime,
   formatNumber,
@@ -162,6 +163,7 @@ export function buildVideosCsv(
     '№ на каналі',
     'Сторінка',
     'Назва відео',
+    'Дата публікації',
     'Перегляди',
     'Закріплене',
     'Посилання',
@@ -169,10 +171,12 @@ export function buildVideosCsv(
 
   const rows: (string | number | null)[][] = [header];
   for (const vid of videos) {
+    const pubDate = vid.publishedAt ? formatCalendarDateUk(vid.publishedAt) : '';
     rows.push([
       vid.position + 1,
       accountName,
       vid.title ?? `Відео №${String(vid.position + 1)}`,
+      pubDate === '—' ? '' : pubDate,
       vid.views,
       vid.isPinned ? 'Так' : 'Ні',
       vid.url ?? '',

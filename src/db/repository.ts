@@ -70,6 +70,7 @@ interface VideoRow {
   url: string | null;
   views: number;
   is_pinned: number;
+  published_at: string | null;
 }
 
 function isValidPlatform(value: string): value is Platform {
@@ -152,6 +153,7 @@ function mapVideoRow(row: VideoRow): StoredVideoRecord {
     url: row.url,
     views: Number(row.views),
     isPinned: Number(row.is_pinned) === 1,
+    publishedAt: row.published_at ?? null,
   };
 }
 
@@ -414,9 +416,10 @@ export class AnalyticsRepository {
             title,
             url,
             views,
-            is_pinned
+            is_pinned,
+            published_at
           )
-          VALUES (?, ?, ?, ?, ?, ?, ?)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `);
 
         for (let index = 0; index < input.videos.length; index += 1) {
@@ -432,6 +435,7 @@ export class AnalyticsRepository {
             video.url?.trim() || null,
             Math.round(video.views),
             video.isPinned === true ? 1 : 0,
+            video.publishedAt?.trim() || null,
           );
         }
       }
@@ -479,13 +483,28 @@ export class AnalyticsRepository {
         title,
         url,
         views,
-        is_pinned
+        is_pinned,
+        published_at
       FROM videos
       WHERE snapshot_id = ?
       ORDER BY position ASC
     `);
     const rows = stmt.all(snapshotId) as unknown as VideoRow[];
     return rows.map(mapVideoRow);
+  }
+
+  public deleteSnapshot(id: number): boolean {
+    this.db.exec('BEGIN IMMEDIATE;');
+    try {
+      this.db.prepare('DELETE FROM videos WHERE snapshot_id = ?').run(id);
+      const stmt = this.db.prepare('DELETE FROM snapshots WHERE id = ?');
+      const result = stmt.run(id);
+      this.db.exec('COMMIT;');
+      return Number(result.changes) > 0;
+    } catch (error) {
+      this.db.exec('ROLLBACK;');
+      throw error;
+    }
   }
 
   public listSnapshotsByAccount(accountId: number, limit?: number): SnapshotRecord[] {

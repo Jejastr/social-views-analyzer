@@ -228,4 +228,75 @@ describe('YouTubeAdapter', () => {
       fallbackRecommended: true,
     });
   });
+
+  it('retries transient InnerTube 429 failures, extracts publishDate, and blocks incomplete partial scans', async () => {
+    const entries = Array.from({ length: 10 }, (_, idx) =>
+      JSON.stringify({
+        id: `vid_${String(idx + 1)}`,
+        title: `Short ${String(idx + 1)}`,
+        webpage_url: `https://www.youtube.com/shorts/vid_${String(idx + 1)}`,
+      }),
+    ).join('\n');
+
+    const runner = new YtDlpRunner({
+      execCommand: async () => ({ stdout: entries, stderr: '' }),
+    });
+
+    // Case 1: transient 429 on first attempt succeeds on retry and extracts publishDate
+    const attemptsById = new Map<string, number>();
+    const retryAdapter = new YouTubeAdapter({
+      ytDlpRunner: runner,
+      retryDelayMs: 0,
+      maxRetries: 3,
+      fetchFn: async (_input, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { videoId: string };
+        const count = (attemptsById.get(body.videoId) ?? 0) + 1;
+        attemptsById.set(body.videoId, count);
+        if (count === 1 && body.videoId === 'vid_3') {
+          return jsonResponse({ error: 'Too Many Requests' }, 429);
+        }
+        return jsonResponse({
+          videoDetails: {
+            videoId: body.videoId,
+            viewCount: '1000',
+          },
+          microformat: {
+            playerMicroformatRenderer: {
+              publishDate: '2026-12-09',
+            },
+          },
+        });
+      },
+    });
+
+    const fullResult = await retryAdapter.fetchVideos(
+      'https://www.youtube.com/@budni',
+    );
+    expect(fullResult.videos).toHaveLength(10);
+    expect(fullResult.videos[2]?.publishedAt).toBe('2026-12-09');
+    expect(attemptsById.get('vid_3')).toBe(2);
+
+    // Case 2: persistent 429 dropping >10% of Shorts (e.g. 7 out of 10 fail) MUST throw RATE_LIMITED
+    const partialAdapter = new YouTubeAdapter({
+      ytDlpRunner: runner,
+      retryDelayMs: 0,
+      maxRetries: 2,
+      fetchFn: async (_input, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { videoId: string };
+        if (['vid_1', 'vid_2', 'vid_3'].includes(body.videoId)) {
+          return jsonResponse({
+            videoDetails: { videoId: body.videoId, viewCount: '1000' },
+          });
+        }
+        return jsonResponse({ error: 'Rate Limited' }, 429);
+      },
+    });
+
+    await expect(
+      partialAdapter.fetchVideos('https://www.youtube.com/@budni'),
+    ).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      platform: 'youtube',
+    });
+  });
 });

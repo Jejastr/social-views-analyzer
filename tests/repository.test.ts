@@ -238,6 +238,28 @@ describe('AnalyticsRepository', () => {
       );
       INSERT INTO accounts (name, platform, url, folder_id, created_at, updated_at)
       VALUES ('Legacy YT', 'youtube', 'https://youtube.com/@legacy', NULL, '2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z');
+      CREATE TABLE snapshots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL,
+        source TEXT NOT NULL,
+        total_views INTEGER NOT NULL,
+        video_count INTEGER NOT NULL,
+        average_views INTEGER NOT NULL,
+        top_video_views INTEGER,
+        top_video_title TEXT,
+        top_video_url TEXT,
+        scanned_at TEXT NOT NULL
+      );
+      CREATE TABLE videos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        snapshot_id INTEGER NOT NULL,
+        position INTEGER NOT NULL,
+        external_id TEXT,
+        title TEXT,
+        url TEXT,
+        views INTEGER NOT NULL,
+        is_pinned INTEGER NOT NULL DEFAULT 0
+      );
     `);
     rawDb.close();
 
@@ -257,5 +279,17 @@ describe('AnalyticsRepository', () => {
 
     const cleared = repo.updateAccount(tt.id, { projectName: '   ' });
     expect(cleared?.projectName).toBeNull();
+
+    const snap = repo.createSnapshot({
+      accountId: tt.id,
+      source: 'auto',
+      videos: [{ title: 'Dated Clip', views: 7_700, publishedAt: '2026-12-11' }],
+    });
+    expect(repo.getSnapshotVideos(snap.id)[0]?.publishedAt).toBe('2026-12-11');
+
+    expect(repo.deleteSnapshot(snap.id)).toBe(true);
+    expect(repo.deleteSnapshot(snap.id)).toBe(false);
+    expect(repo.getSnapshotById(snap.id)).toBeNull();
+    expect(repo.getSnapshotVideos(snap.id)).toEqual([]);
   });
 });

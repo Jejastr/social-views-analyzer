@@ -46,6 +46,7 @@ export interface VideoEntry {
   url?: string;
   views: number;
   isPinned?: boolean;
+  publishedAt?: string;
 }
 
 export interface TopVideoSummary {
@@ -103,6 +104,7 @@ export interface StoredVideoRecord {
   url: string | null;
   views: number;
   isPinned: boolean;
+  publishedAt: string | null;
 }
 
 export interface SnapshotRecord {

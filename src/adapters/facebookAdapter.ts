@@ -97,12 +97,12 @@ export class FacebookAdapter implements PlatformAdapter {
         platform: 'facebook',
         message: 'META_ACCESS_TOKEN or FACEBOOK_PAGE_ID is not configured.',
         userMessageUk:
-          'Facebook не віддає перегляди автоматично без входу. Натисніть «Порахувати Reels в 1 клік» за допомогою закладки браузера або підключіть бізнес-доступ у налаштуваннях.',
+          'Facebook не віддає перегляди автоматично без входу. Натисніть «Порахувати Reels в 1 клік» за допомогою закладки браузера.',
         fallbackRecommended: true,
       });
     }
 
-    const fields = 'id,description,permalink_url,views';
+    const fields = 'id,description,permalink_url,created_time,views';
     let nextUrl: string | undefined =
       `https://graph.facebook.com/${encodeURIComponent(this.graphApiVersion)}/${encodeURIComponent(activePageId)}/video_reels?fields=${encodeURIComponent(fields)}&limit=50`;
 
@@ -141,12 +141,17 @@ export class FacebookAdapter implements PlatformAdapter {
 
         const title = extractFirstLineDescription(rawItem.description);
         const permalink = normalizeFacebookPermalink(rawItem.permalink_url);
+        const publishedAt =
+          typeof rawItem.created_time === 'string' && rawItem.created_time.trim()
+            ? rawItem.created_time.trim()
+            : undefined;
 
         videos.push({
           views,
           ...(id !== undefined ? { externalId: id } : {}),
           ...(title !== undefined ? { title } : {}),
           ...(permalink !== undefined ? { url: permalink } : {}),
+          ...(publishedAt !== undefined ? { publishedAt } : {}),
         });
       }
 

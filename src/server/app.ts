@@ -112,12 +112,17 @@ function parseImportedVideoEntries(rawVideos: unknown): VideoEntry[] | null {
       typeof item.url === 'string' && item.url.trim().length > 0
         ? item.url.trim().slice(0, 600)
         : undefined;
+    const publishedAt =
+      typeof item.publishedAt === 'string' && item.publishedAt.trim().length > 0
+        ? item.publishedAt.trim().slice(0, 64)
+        : undefined;
     const isPinned = item.isPinned === true;
 
     parsed.push({
       views: Math.round(rawViews),
       ...(title !== undefined ? { title } : {}),
       ...(url !== undefined ? { url } : {}),
+      ...(publishedAt !== undefined ? { publishedAt } : {}),
       ...(isPinned ? { isPinned: true } : {}),
     });
   }
@@ -218,12 +223,15 @@ export async function buildServer(
       });
     }
 
+    const rawYtKey = request.body.youtubeApiKey;
+    const rawClearYt = request.body.clearYoutubeApiKey;
     const rawToken = request.body.metaAccessToken;
     const rawClear = request.body.clearToken;
     const rawIgId = request.body.instagramBusinessAccountId;
     const rawFbId = request.body.facebookPageId;
 
     if (
+      (rawYtKey !== undefined && typeof rawYtKey !== 'string') ||
       (rawToken !== undefined && typeof rawToken !== 'string') ||
       (rawIgId !== undefined && typeof rawIgId !== 'string') ||
       (rawFbId !== undefined && typeof rawFbId !== 'string')
@@ -239,6 +247,8 @@ export async function buildServer(
     try {
       const updated = writeMetaSettings(
         {
+          ...(rawYtKey !== undefined ? { youtubeApiKey: rawYtKey } : {}),
+          ...(rawClearYt === true ? { clearYoutubeApiKey: true } : {}),
           ...(rawToken !== undefined ? { metaAccessToken: rawToken } : {}),
           ...(rawClear === true ? { clearToken: true } : {}),
           ...(rawIgId !== undefined ? { instagramBusinessAccountId: rawIgId } : {}),
@@ -839,6 +849,33 @@ export async function buildServer(
       }
 
       return repository.getSnapshotVideos(id);
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/snapshots/:id',
+    async (request, reply) => {
+      const id = parsePositiveId(request.params.id);
+      if (id === null) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk: 'Некоректний ідентифікатор підрахунку.',
+          },
+        });
+      }
+
+      const deleted = repository.deleteSnapshot(id);
+      if (!deleted) {
+        return reply.code(404).send({
+          error: {
+            code: 'NOT_FOUND',
+            userMessageUk: 'Підрахунок не знайдено.',
+          },
+        });
+      }
+
+      return reply.code(204).send();
     },
   );
 

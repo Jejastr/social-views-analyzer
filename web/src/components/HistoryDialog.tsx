@@ -1,4 +1,6 @@
 import {
+  ActionIcon,
+  Alert,
   Badge,
   Button,
   Drawer,
@@ -13,11 +15,14 @@ import {
   Tabs,
   Text,
   TextInput,
+  Tooltip,
 } from '@mantine/core';
 import {
+  AlertCircle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Calendar,
   Download,
   ExternalLink,
   History,
@@ -25,12 +30,24 @@ import {
   Pin,
   RefreshCw,
   Search,
+  Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 
-import { fetchAccountSnapshots, fetchSnapshotVideos } from '../api';
+import {
+  deleteSnapshot,
+  fetchAccountSnapshots,
+  fetchSnapshotVideos,
+} from '../api';
 import type { Account, SnapshotRecord, StoredVideoRecord } from '../types';
 import { triggerCsvDownload } from '../utils/browserActions';
+import {
+  computeFilteredVideoMetrics,
+  extractIsoCalendarDate,
+  filterVideosByDate,
+  formatCalendarDateUk,
+  type VideoDatePreset,
+} from '../utils/dateFilter';
 import { buildVideosCsv, sanitizeExportFilename } from '../utils/export';
 import {
   formatDateTime,
@@ -46,10 +63,11 @@ export interface HistoryDialogProps {
   isScanning: boolean;
   refreshTrigger: number;
   onAutoScan: (account: Account) => void;
+  onSnapshotDeleted?: () => void;
   onClose: () => void;
 }
 
-type VideoSortColumn = 'position' | 'title' | 'views';
+type VideoSortColumn = 'position' | 'title' | 'publishedAt' | 'views';
 type SortDirection = 'ascending' | 'descending';
 
 const ukCollator = new Intl.Collator('uk-UA', {
@@ -57,21 +75,38 @@ const ukCollator = new Intl.Collator('uk-UA', {
   sensitivity: 'base',
 });
 
+const DATE_PRESETS: readonly { value: VideoDatePreset; label: string }[] = [
+  { value: 'all', label: 'Усі відео' },
+  { value: '7d', label: '7 днів' },
+  { value: '30d', label: '30 днів' },
+  { value: 'thisMonth', label: 'Цей місяць' },
+  { value: 'custom', label: 'Період' },
+];
+
 export function HistoryDialog({
   isOpen,
   account,
   isScanning,
   refreshTrigger,
   onAutoScan,
+  onSnapshotDeleted,
   onClose,
 }: HistoryDialogProps) {
+  const fromDateInputId = useId();
+  const toDateInputId = useId();
+
   const [activeTab, setActiveTab] = useState<string | null>('videos');
   const [snapshots, setSnapshots] = useState<SnapshotRecord[]>([]);
   const [selectedSnapshotId, setSelectedSnapshotId] = useState<number | null>(null);
   const [videos, setVideos] = useState<StoredVideoRecord[]>([]);
   const [isLoadingSnapshots, setIsLoadingSnapshots] = useState(false);
   const [isLoadingVideos, setIsLoadingVideos] = useState(false);
+  const [deletingSnapshotId, setDeletingSnapshotId] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [datePreset, setDatePreset] = useState<VideoDatePreset>('all');
+  const [customFromDate, setCustomFromDate] = useState('');
+  const [customToDate, setCustomToDate] = useState('');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [sortColumn, setSortColumn] = useState<VideoSortColumn>('views');
@@ -125,6 +160,9 @@ export function HistoryDialog({
     if (isOpen) {
       setActiveTab('videos');
       setSearchQuery('');
+      setDatePreset('all');
+      setCustomFromDate('');
+      setCustomToDate('');
       setSortColumn('views');
       setSortDirection('descending');
     }
@@ -175,12 +213,38 @@ export function HistoryDialog({
     [snapshots],
   );
 
+  const dateFilterResult = useMemo(
+    () =>
+      filterVideosByDate(videos, {
+        preset: datePreset,
+        fromDate: customFromDate,
+        toDate: customToDate,
+      }),
+    [videos, datePreset, customFromDate, customToDate],
+  );
+
+  const displayedSummaryMetrics = useMemo(() => {
+    if (dateFilterResult.isFiltered) {
+      return computeFilteredVideoMetrics(dateFilterResult.videos);
+    }
+    if (!activeSnapshot) {
+      return null;
+    }
+    return {
+      totalViews: activeSnapshot.totalViews,
+      videoCount: activeSnapshot.videoCount,
+      averageViews: activeSnapshot.averageViews,
+      topVideo: activeSnapshot.topVideo,
+    };
+  }, [dateFilterResult, activeSnapshot]);
+
   const handleSort = (column: VideoSortColumn, columnLabel: string): void => {
     let nextDirection: SortDirection = 'ascending';
     if (sortColumn === column) {
       nextDirection = sortDirection === 'ascending' ? 'descending' : 'ascending';
     } else {
-      nextDirection = column === 'views' ? 'descending' : 'ascending';
+      nextDirection =
+        column === 'views' || column === 'publishedAt' ? 'descending' : 'ascending';
     }
     setSortColumn(column);
     setSortDirection(nextDirection);
@@ -192,10 +256,12 @@ export function HistoryDialog({
   const filteredAndSortedVideos = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     const base = query
-      ? videos.filter((v) =>
-          (v.title ?? `Відео №${String(v.position + 1)}`).toLowerCase().includes(query),
+      ? dateFilterResult.videos.filter((v) =>
+          (v.title ?? `Відео №${String(v.position + 1)}`)
+            .toLowerCase()
+            .includes(query),
         )
-      : [...videos];
+      : [...dateFilterResult.videos];
 
     const factor = sortDirection === 'ascending' ? 1 : -1;
     return base.sort((a, b) => {
@@ -205,11 +271,40 @@ export function HistoryDialog({
       if (sortColumn === 'position') {
         return factor * (a.position - b.position);
       }
+      if (sortColumn === 'publishedAt') {
+        const da = extractIsoCalendarDate(a.publishedAt) ?? '';
+        const db = extractIsoCalendarDate(b.publishedAt) ?? '';
+        return factor * da.localeCompare(db);
+      }
       const titleA = a.title ?? `Відео №${String(a.position + 1)}`;
       const titleB = b.title ?? `Відео №${String(b.position + 1)}`;
       return factor * ukCollator.compare(titleA, titleB);
     });
-  }, [videos, searchQuery, sortColumn, sortDirection]);
+  }, [dateFilterResult.videos, searchQuery, sortColumn, sortDirection]);
+
+  const handleDeleteSnapshot = async (snapshotId: number): Promise<void> => {
+    setDeletingSnapshotId(snapshotId);
+    setErrorMessage(null);
+    try {
+      await deleteSnapshot(snapshotId);
+      setSnapshots((prev) => {
+        const remaining = prev.filter((s) => s.id !== snapshotId);
+        if (selectedSnapshotId === snapshotId) {
+          setSelectedSnapshotId(remaining[0]?.id ?? null);
+        }
+        return remaining;
+      });
+      onSnapshotDeleted?.();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Не вдалося видалити підрахунок.',
+      );
+    } finally {
+      setDeletingSnapshotId(null);
+    }
+  };
 
   const renderSortIcon = (column: VideoSortColumn) => {
     if (sortColumn !== column) {
@@ -236,9 +331,17 @@ export function HistoryDialog({
       return;
     }
     const csv = buildVideosCsv(account.name, filteredAndSortedVideos);
-    const filename = `${sanitizeExportFilename(account.name)}-відео.csv`;
+    const suffix = dateFilterResult.periodLabelUk
+      ? `-${sanitizeExportFilename(dateFilterResult.periodLabelUk)}`
+      : '';
+    const filename = `${sanitizeExportFilename(account.name)}-відео${suffix}.csv`;
     triggerCsvDownload(filename, csv);
   };
+
+  const hasAnyDatedVideo = useMemo(
+    () => videos.some((v) => v.publishedAt !== null),
+    [videos],
+  );
 
   return (
     <Drawer
@@ -316,10 +419,18 @@ export function HistoryDialog({
           </Text>
         </Group>
       ) : snapshots.length === 0 ? (
-        <Paper withBorder p="xl" radius="md" ta="center">
+        <Paper
+          p="xl"
+          radius="lg"
+          ta="center"
+          style={{
+            border: '1px solid var(--obsidian-border)',
+            backgroundColor: 'var(--obsidian-card)',
+          }}
+        >
           <Stack align="center" gap="sm">
             <Text size="sm" c="dimmed">
-              Для цієї сторінки ще не робили підрахунок переглядів.
+              Для цієї сторінки ще немає збережених підрахунків.
             </Text>
             {account && (
               <Button
@@ -335,7 +446,7 @@ export function HistoryDialog({
         </Paper>
       ) : (
         <Stack gap="sm" flex={1} style={{ minHeight: 0 }}>
-          {activeSnapshot && (
+          {displayedSummaryMetrics && (
             <Paper
               radius="lg"
               style={{
@@ -344,13 +455,41 @@ export function HistoryDialog({
                 backgroundColor: 'var(--obsidian-card)',
               }}
             >
+              {dateFilterResult.periodLabelUk && (
+                <Group
+                  justify="space-between"
+                  px={16}
+                  py={6}
+                  style={{
+                    borderBottom: '1px solid var(--obsidian-border)',
+                    backgroundColor: 'var(--obsidian-subtle)',
+                  }}
+                >
+                  <Group gap={6}>
+                    <Calendar size={13} aria-hidden="true" />
+                    <Text size="xs" fw={600}>
+                      Підрахунок за період: {dateFilterResult.periodLabelUk}
+                    </Text>
+                  </Group>
+                  <Button
+                    type="button"
+                    variant="subtle"
+                    color="gray"
+                    size="compact-xs"
+                    onClick={() => setDatePreset('all')}
+                  >
+                    Скинути (усі відео)
+                  </Button>
+                </Group>
+              )}
+
               <div className="summary-strip">
                 <div className="summary-cell">
                   <Text size="xs" c="dimmed">
                     Усього переглядів
                   </Text>
                   <Text fw={700} size="lg" className="tabular-nums">
-                    {formatNumber(activeSnapshot.totalViews)}
+                    {formatNumber(displayedSummaryMetrics.totalViews)}
                   </Text>
                 </div>
                 <div className="summary-cell">
@@ -358,7 +497,7 @@ export function HistoryDialog({
                     Відео
                   </Text>
                   <Text fw={600} size="lg" className="tabular-nums">
-                    {formatNumber(activeSnapshot.videoCount)}
+                    {formatNumber(displayedSummaryMetrics.videoCount)}
                   </Text>
                 </div>
                 <div className="summary-cell">
@@ -366,7 +505,7 @@ export function HistoryDialog({
                     У середньому
                   </Text>
                   <Text fw={600} size="lg" className="tabular-nums">
-                    {formatNumber(activeSnapshot.averageViews)}
+                    {formatNumber(displayedSummaryMetrics.averageViews)}
                   </Text>
                 </div>
                 <div className="summary-cell">
@@ -374,8 +513,8 @@ export function HistoryDialog({
                     Найпопулярніше
                   </Text>
                   <Text fw={600} size="lg" className="tabular-nums">
-                    {activeSnapshot.topVideo
-                      ? formatNumber(activeSnapshot.topVideo.views)
+                    {displayedSummaryMetrics.topVideo
+                      ? formatNumber(displayedSummaryMetrics.topVideo.views)
                       : '—'}
                   </Text>
                 </div>
@@ -395,7 +534,8 @@ export function HistoryDialog({
           >
             <Tabs.List>
               <Tabs.Tab value="videos" leftSection={<ListVideo size={15} />}>
-                Усі відео ({videos.length})
+                Усі відео ({dateFilterResult.videos.length}
+                {dateFilterResult.isFiltered ? ` із ${String(videos.length)}` : ''})
               </Tabs.Tab>
               <Tabs.Tab value="history" leftSection={<History size={15} />}>
                 Історія підрахунків ({snapshots.length})
@@ -413,69 +553,147 @@ export function HistoryDialog({
                 gap: '10px',
               }}
             >
-              <search aria-label="Пошук та сортування відео">
-                <Group gap="xs" wrap="wrap">
-                  <TextInput
-                    flex={1}
-                    miw={170}
-                    size="xs"
-                    name="videoSearch"
-                    leftSection={<Search size={14} />}
-                    placeholder="Пошук відео за назвою..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.currentTarget.value)}
-                  />
+              <search aria-label="Фільтр за датою, пошук та сортування відео">
+                <Stack gap={8}>
+                  {/* Date Period Filter Row */}
+                  <Group gap={6} wrap="wrap" align="center">
+                    {DATE_PRESETS.map((p) => {
+                      const active = datePreset === p.value;
+                      return (
+                        <button
+                          key={p.value}
+                          type="button"
+                          className={`obsidian-filter-chip ${active ? 'is-active' : ''}`}
+                          aria-pressed={active}
+                          onClick={() => setDatePreset(p.value)}
+                        >
+                          {p.label}
+                        </button>
+                      );
+                    })}
 
-                  <SegmentedControl
-                    size="xs"
-                    value={quickSortValue}
-                    onChange={(val) => {
-                      if (val === 'top') {
-                        setSortColumn('views');
-                        setSortDirection('descending');
-                      } else {
-                        setSortColumn('position');
-                        setSortDirection('ascending');
-                      }
-                    }}
-                    data={[
-                      { value: 'top', label: 'Найпопулярніші' },
-                      { value: 'order', label: 'За порядком' },
-                    ]}
-                  />
+                    {datePreset === 'custom' && (
+                      <Group gap={8} ml={4} wrap="wrap">
+                        <span className="obsidian-date-field">
+                          <label htmlFor={fromDateInputId}>Від</label>
+                          <input
+                            id={fromDateInputId}
+                            name="fromDate"
+                            type="date"
+                            className="obsidian-date-input"
+                            value={customFromDate}
+                            onChange={(e) => setCustomFromDate(e.currentTarget.value)}
+                          />
+                        </span>
+                        <span className="obsidian-date-field">
+                          <label htmlFor={toDateInputId}>До</label>
+                          <input
+                            id={toDateInputId}
+                            name="toDate"
+                            type="date"
+                            className="obsidian-date-input"
+                            value={customToDate}
+                            onChange={(e) => setCustomToDate(e.currentTarget.value)}
+                          />
+                        </span>
+                      </Group>
+                    )}
+                  </Group>
 
-                  {snapshots.length > 1 && (
-                    <Select
+                  <Group gap="xs" wrap="wrap">
+                    <TextInput
+                      flex={1}
+                      miw={170}
                       size="xs"
-                      w={220}
-                      name="selectedSnapshot"
-                      aria-label="Вибір дати підрахунку"
-                      data={snapshotSelectOptions}
-                      value={
-                        selectedSnapshotId !== null ? String(selectedSnapshotId) : null
-                      }
+                      name="videoSearch"
+                      leftSection={<Search size={14} />}
+                      placeholder="Пошук відео за назвою..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.currentTarget.value)}
+                    />
+
+                    <SegmentedControl
+                      size="xs"
+                      value={quickSortValue}
                       onChange={(val) => {
-                        if (val) {
-                          setSelectedSnapshotId(Number(val));
+                        if (val === 'top') {
+                          setSortColumn('views');
+                          setSortDirection('descending');
+                        } else {
+                          setSortColumn('position');
+                          setSortDirection('ascending');
                         }
                       }}
+                      data={[
+                        { value: 'top', label: 'Найпопулярніші' },
+                        { value: 'order', label: 'За порядком' },
+                      ]}
                     />
-                  )}
 
-                  {filteredAndSortedVideos.length > 0 && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="subtle"
-                      color="gray"
-                      leftSection={<Download size={13} aria-hidden="true" />}
-                      onClick={handleExportVideosCsv}
-                    >
-                      CSV
-                    </Button>
-                  )}
-                </Group>
+                    {snapshots.length > 1 && (
+                      <Select
+                        size="xs"
+                        w={220}
+                        name="selectedSnapshot"
+                        aria-label="Вибір дати підрахунку"
+                        data={snapshotSelectOptions}
+                        value={
+                          selectedSnapshotId !== null
+                            ? String(selectedSnapshotId)
+                            : null
+                        }
+                        onChange={(val) => {
+                          if (val) {
+                            setSelectedSnapshotId(Number(val));
+                          }
+                        }}
+                      />
+                    )}
+
+                    {filteredAndSortedVideos.length > 0 && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="subtle"
+                        color="gray"
+                        leftSection={<Download size={13} aria-hidden="true" />}
+                        onClick={handleExportVideosCsv}
+                      >
+                        CSV
+                      </Button>
+                    )}
+                  </Group>
+                </Stack>
               </search>
+
+              {dateFilterResult.isFiltered && dateFilterResult.undatedCount > 0 && (
+                <Alert
+                  color="yellow"
+                  variant="light"
+                  p="xs"
+                  radius="md"
+                  icon={<AlertCircle size={15} />}
+                >
+                  <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+                    <Text size="xs">
+                      {hasAnyDatedVideo
+                        ? `Для ${String(dateFilterResult.undatedCount)} відео дата публікації відсутня, тому їх не включено у вибірку за датою.`
+                        : 'Цей підрахунок було збережено до додавання дат публікації. Натисніть «Перерахувати», щоб завантажити реальні дати всіх відео.'}
+                    </Text>
+                    {!hasAnyDatedVideo && account && (
+                      <Button
+                        type="button"
+                        size="compact-xs"
+                        leftSection={<RefreshCw size={12} />}
+                        loading={isScanning}
+                        onClick={() => onAutoScan(account)}
+                      >
+                        Перерахувати з датами
+                      </Button>
+                    )}
+                  </Group>
+                </Alert>
+              )}
 
               {account?.platform === 'youtube' && activeSnapshot?.source === 'auto' && (
                 <details className="yt-info-details">
@@ -525,12 +743,12 @@ export function HistoryDialog({
                       horizontalSpacing="md"
                     >
                       <caption className="visually-hidden">
-                        Список відео та кількість їхніх переглядів
+                        Список відео, дата публікації та кількість переглядів
                       </caption>
                       <Table.Thead>
                         <Table.Tr>
                           <Table.Th
-                            w={64}
+                            w={60}
                             scope="col"
                             aria-sort={
                               sortColumn === 'position' ? sortDirection : undefined
@@ -565,7 +783,27 @@ export function HistoryDialog({
                           </Table.Th>
 
                           <Table.Th
-                            w={165}
+                            w={115}
+                            scope="col"
+                            aria-sort={
+                              sortColumn === 'publishedAt' ? sortDirection : undefined
+                            }
+                          >
+                            <button
+                              type="button"
+                              className="sortable-th-btn align-start"
+                              aria-description="Sortable"
+                              onClick={() =>
+                                handleSort('publishedAt', 'Дата публікації')
+                              }
+                            >
+                              <span>Дата</span>
+                              {renderSortIcon('publishedAt')}
+                            </button>
+                          </Table.Th>
+
+                          <Table.Th
+                            w={155}
                             ta="right"
                             scope="col"
                             aria-sort={
@@ -585,76 +823,96 @@ export function HistoryDialog({
                         </Table.Tr>
                       </Table.Thead>
                       <Table.Tbody>
-                        {filteredAndSortedVideos.map((vid) => {
-                          const sharePercent =
-                            activeSnapshot && activeSnapshot.totalViews > 0
-                              ? ((vid.views / activeSnapshot.totalViews) * 100).toFixed(1)
-                              : null;
+                        {filteredAndSortedVideos.length === 0 ? (
+                          <Table.Tr>
+                            <Table.Td colSpan={4} ta="center" py="lg">
+                              <Text size="xs" c="dimmed">
+                                За обраними умовами відео не знайдено.
+                              </Text>
+                            </Table.Td>
+                          </Table.Tr>
+                        ) : (
+                          filteredAndSortedVideos.map((vid) => {
+                            const denom =
+                              displayedSummaryMetrics?.totalViews ?? 0;
+                            const sharePercent =
+                              denom > 0
+                                ? ((vid.views / denom) * 100).toFixed(1)
+                                : null;
 
-                          return (
-                            <Table.Tr key={vid.id}>
-                              <Table.Td className="tabular-nums">
-                                <Group gap={4} wrap="nowrap">
-                                  <Text size="xs" c="dimmed">
-                                    {vid.position + 1}
-                                  </Text>
-                                  {vid.isPinned && (
-                                    <Pin
-                                      size={12}
-                                      color="var(--mantine-color-blue-5)"
-                                      aria-label="Закріплене відео"
-                                    />
-                                  )}
-                                </Group>
-                              </Table.Td>
-
-                              <Table.Td>
-                                {vid.url ? (
-                                  <a
-                                    href={vid.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    style={{
-                                      color: 'inherit',
-                                      textDecoration: 'none',
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: 6,
-                                    }}
-                                  >
-                                    <Text size="sm" fw={500} span>
-                                      {vid.title ?? `Відео №${String(vid.position + 1)}`}
+                            return (
+                              <Table.Tr key={vid.id}>
+                                <Table.Td className="tabular-nums">
+                                  <Group gap={4} wrap="nowrap">
+                                    <Text size="xs" c="dimmed">
+                                      {vid.position + 1}
                                     </Text>
-                                    <ExternalLink
-                                      size={12}
-                                      opacity={0.45}
-                                      style={{ flexShrink: 0 }}
-                                    />
-                                  </a>
-                                ) : (
-                                  <Text size="sm">
-                                    {vid.title ?? `Відео №${String(vid.position + 1)}`}
-                                  </Text>
-                                )}
-                              </Table.Td>
+                                    {vid.isPinned && (
+                                      <Pin
+                                        size={12}
+                                        color="var(--mantine-color-blue-5)"
+                                        aria-label="Закріплене відео"
+                                      />
+                                    )}
+                                  </Group>
+                                </Table.Td>
 
-                              <Table.Td
-                                ta="right"
-                                className="tabular-nums"
-                                style={{ whiteSpace: 'nowrap' }}
-                              >
-                                <Text size="sm" fw={700} span>
-                                  {formatNumber(vid.views)}
-                                </Text>
-                                {sharePercent && (
-                                  <Text size="xs" c="dimmed" span ml={6}>
-                                    ({sharePercent}%)
+                                <Table.Td>
+                                  {vid.url ? (
+                                    <a
+                                      href={vid.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      style={{
+                                        color: 'inherit',
+                                        textDecoration: 'none',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 6,
+                                      }}
+                                    >
+                                      <Text size="sm" fw={500} span>
+                                        {vid.title ??
+                                          `Відео №${String(vid.position + 1)}`}
+                                      </Text>
+                                      <ExternalLink
+                                        size={12}
+                                        opacity={0.45}
+                                        style={{ flexShrink: 0 }}
+                                      />
+                                    </a>
+                                  ) : (
+                                    <Text size="sm">
+                                      {vid.title ??
+                                        `Відео №${String(vid.position + 1)}`}
+                                    </Text>
+                                  )}
+                                </Table.Td>
+
+                                <Table.Td className="tabular-nums">
+                                  <Text size="xs" c="dimmed">
+                                    {formatCalendarDateUk(vid.publishedAt)}
                                   </Text>
-                                )}
-                              </Table.Td>
-                            </Table.Tr>
-                          );
-                        })}
+                                </Table.Td>
+
+                                <Table.Td
+                                  ta="right"
+                                  className="tabular-nums"
+                                  style={{ whiteSpace: 'nowrap' }}
+                                >
+                                  <Text size="sm" fw={700} span>
+                                    {formatNumber(vid.views)}
+                                  </Text>
+                                  {sharePercent && (
+                                    <Text size="xs" c="dimmed" span ml={6}>
+                                      ({sharePercent}%)
+                                    </Text>
+                                  )}
+                                </Table.Td>
+                              </Table.Tr>
+                            );
+                          })
+                        )}
                       </Table.Tbody>
                     </Table>
                   </ScrollArea>
@@ -710,7 +968,7 @@ export function HistoryDialog({
                           key={snap.id}
                           bg={
                             snap.id === selectedSnapshotId
-                              ? 'var(--mantine-color-blue-light)'
+                              ? 'var(--obsidian-subtle)'
                               : undefined
                           }
                         >
@@ -736,16 +994,32 @@ export function HistoryDialog({
                             <Text size="sm">{formatNumber(snap.averageViews)}</Text>
                           </Table.Td>
                           <Table.Td ta="right">
-                            <Button
-                              size="compact-xs"
-                              variant="subtle"
-                              onClick={() => {
-                                setSelectedSnapshotId(snap.id);
-                                setActiveTab('videos');
-                              }}
-                            >
-                              Показати відео
-                            </Button>
+                            <Group gap={4} justify="flex-end" wrap="nowrap">
+                              <Button
+                                size="compact-xs"
+                                variant="subtle"
+                                onClick={() => {
+                                  setSelectedSnapshotId(snap.id);
+                                  setActiveTab('videos');
+                                }}
+                              >
+                                Показати відео
+                              </Button>
+
+                              <Tooltip label="Видалити цей підрахунок з історії">
+                                <ActionIcon
+                                  type="button"
+                                  variant="subtle"
+                                  color="red"
+                                  size="sm"
+                                  loading={deletingSnapshotId === snap.id}
+                                  onClick={() => void handleDeleteSnapshot(snap.id)}
+                                  aria-label={`Видалити підрахунок від ${formatDateTime(snap.scannedAt)}`}
+                                >
+                                  <Trash2 size={14} />
+                                </ActionIcon>
+                              </Tooltip>
+                            </Group>
                           </Table.Td>
                         </Table.Tr>
                       ))}

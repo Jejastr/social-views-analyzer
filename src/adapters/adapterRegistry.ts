@@ -76,8 +76,8 @@ export function createDefaultAdapterRegistry(
   });
 
   const youtubeAdapter = new YouTubeAdapter({
-    ...(resolvedConfig.youtubeApiKey !== undefined
-      ? { youtubeApiKey: resolvedConfig.youtubeApiKey }
+    ...(options?.youtubeApiKey !== undefined
+      ? { youtubeApiKey: options.youtubeApiKey }
       : {}),
     ytDlpRunner: sharedYtDlp,
     ...(resolvedConfig.fetchFn !== undefined ? { fetchFn: resolvedConfig.fetchFn } : {}),

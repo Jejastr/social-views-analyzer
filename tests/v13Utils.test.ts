@@ -197,11 +197,14 @@ describe('v1.3 Shared Projects, Export & Growth Chart Utilities', () => {
         url: 'https://youtube.com/shorts/v1',
         views: 1_380,
         isPinned: true,
+        publishedAt: '2026-12-08',
       },
     ];
     const videosCsv = buildVideosCsv('Будні YT', videos);
     expect(videosCsv.startsWith('\uFEFF')).toBe(true);
-    expect(videosCsv).toContain('1,Будні YT,"Кліп, ""перший""",1380,Так,https://youtube.com/shorts/v1');
+    expect(videosCsv).toContain(
+      '1,Будні YT,"Кліп, ""перший""",08.12.2026,1380,Так,https://youtube.com/shorts/v1',
+    );
 
     const summaryText = buildSummaryClipboardText({
       sectionTitle: 'Україна',

@@ -13,6 +13,8 @@ export interface YouTubeAdapterOptions {
   ytDlpRunner?: YtDlpRunner;
   fetchFn?: FetchLike;
   maxVideos?: number;
+  maxRetries?: number;
+  retryDelayMs?: number;
 }
 
 interface ChannelLookup {
@@ -27,7 +29,45 @@ const MAX_SHORT_DURATION_SECONDS = 180;
 const DEFAULT_MAX_VIDEOS = 200;
 const INNERTUBE_PLAYER_ENDPOINT =
   'https://www.youtube.com/youtubei/v1/player?prettyPrint=false';
-const INNERTUBE_CONCURRENCY = 12;
+const INNERTUBE_CONCURRENCY = 4;
+const DEFAULT_MAX_RETRIES = 3;
+const DEFAULT_RETRY_DELAY_MS = 450;
+const COMPLETENESS_MIN_ENTRIES = 5;
+const COMPLETENESS_MIN_RATIO = 0.9;
+
+function sleepMs(ms: number): Promise<void> {
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function extractInnerTubePublishDate(payload: unknown): string | undefined {
+  if (!isRecord(payload) || !isRecord(payload.microformat)) {
+    return undefined;
+  }
+  const renderer = isRecord(payload.microformat.playerMicroformatRenderer)
+    ? payload.microformat.playerMicroformatRenderer
+    : undefined;
+  if (!renderer) {
+    return undefined;
+  }
+  const raw =
+    typeof renderer.publishDate === 'string' && renderer.publishDate.trim()
+      ? renderer.publishDate.trim()
+      : typeof renderer.uploadDate === 'string' && renderer.uploadDate.trim()
+        ? renderer.uploadDate.trim()
+        : undefined;
+  return raw;
+}
+
+function isPermanentUnplayableStatus(payload: unknown): boolean {
+  if (!isRecord(payload) || !isRecord(payload.playabilityStatus)) {
+    return false;
+  }
+  const status = payload.playabilityStatus.status;
+  return status === 'ERROR' || status === 'LOGIN_REQUIRED';
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -248,15 +288,21 @@ export class YouTubeAdapter implements PlatformAdapter {
   public readonly platform = 'youtube' as const;
 
   private readonly youtubeApiKey: string | undefined;
+  private readonly hasExplicitApiKey: boolean;
   private readonly ytDlpRunner: YtDlpRunner;
   private readonly fetchFn: FetchLike;
   private readonly maxVideos: number;
+  private readonly maxRetries: number;
+  private readonly retryDelayMs: number;
 
   public constructor(options: YouTubeAdapterOptions = {}) {
+    this.hasExplicitApiKey = options.youtubeApiKey !== undefined;
     this.youtubeApiKey = options.youtubeApiKey?.trim() || undefined;
     this.ytDlpRunner = options.ytDlpRunner ?? new YtDlpRunner();
     this.fetchFn = options.fetchFn ?? globalThis.fetch;
     this.maxVideos = options.maxVideos ?? DEFAULT_MAX_VIDEOS;
+    this.maxRetries = Math.max(1, options.maxRetries ?? DEFAULT_MAX_RETRIES);
+    this.retryDelayMs = Math.max(0, options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS);
   }
 
   public canHandle(url: string): boolean {
@@ -265,11 +311,14 @@ export class YouTubeAdapter implements PlatformAdapter {
 
   public async fetchVideos(url: string): Promise<AdapterFetchResult> {
     const normalizedUrl = normalizeYouTubeShortsUrl(url);
+    const activeApiKey = this.hasExplicitApiKey
+      ? this.youtubeApiKey
+      : (process.env.YOUTUBE_API_KEY?.trim() || undefined);
 
-    if (this.youtubeApiKey !== undefined) {
+    if (activeApiKey !== undefined) {
       const lookup = extractChannelLookup(new URL(normalizedUrl));
       if (lookup !== null) {
-        return this.fetchViaYouTubeApi(lookup, this.youtubeApiKey);
+        return this.fetchViaYouTubeApi(lookup, activeApiKey);
       }
     }
 
@@ -317,15 +366,21 @@ export class YouTubeAdapter implements PlatformAdapter {
   ): Promise<{ videos: VideoEntry[]; warnings: string[] }> {
     const resolvedByIndex = new Array<VideoEntry | null>(entries.length).fill(null);
     const warnings: string[] = [];
+    let transientFailureCount = 0;
     let cursor = 0;
 
-    const worker = async (): Promise<void> => {
-      while (cursor < entries.length) {
-        const index = cursor;
-        cursor += 1;
-        const entry = entries[index];
-        if (!entry) {
-          continue;
+    const fetchSingleEntryWithRetry = async (
+      entry: UnresolvedYtDlpEntry,
+    ): Promise<
+      | { kind: 'ok'; video: VideoEntry }
+      | { kind: 'permanent_skip'; warning: string }
+      | { kind: 'transient_fail'; warning: string }
+    > => {
+      let lastWarning = `Не вдалося отримати перегляди для відео "${entry.title ?? entry.externalId}".`;
+
+      for (let attempt = 0; attempt < this.maxRetries; attempt += 1) {
+        if (attempt > 0) {
+          await sleepMs(this.retryDelayMs * Math.pow(2, attempt - 1));
         }
 
         try {
@@ -347,10 +402,15 @@ export class YouTubeAdapter implements PlatformAdapter {
           });
 
           if (!response.ok) {
-            warnings.push(
-              `Не вдалося отримати перегляди для відео "${entry.title ?? entry.externalId}".`,
-            );
-            continue;
+            lastWarning = `YouTube повернув статус ${String(response.status)} для відео "${entry.title ?? entry.externalId}".`;
+            if (
+              response.status === 429 ||
+              response.status >= 500 ||
+              response.status === 408
+            ) {
+              continue;
+            }
+            return { kind: 'transient_fail', warning: lastWarning };
           }
 
           const payload: unknown = await response.json();
@@ -367,9 +427,13 @@ export class YouTubeAdapter implements PlatformAdapter {
                 : Number.NaN;
 
           if (!Number.isFinite(parsedViews) || parsedViews < 0) {
-            warnings.push(
-              `Відео "${entry.title ?? entry.externalId}" пропущено, бо кількість переглядів прихована.`,
-            );
+            if (isPermanentUnplayableStatus(payload)) {
+              return {
+                kind: 'permanent_skip',
+                warning: `Відео "${entry.title ?? entry.externalId}" пропущено (недоступне або приватне).`,
+              };
+            }
+            lastWarning = `Відео "${entry.title ?? entry.externalId}" тимчасово не повернуло лічильник переглядів.`;
             continue;
           }
 
@@ -378,17 +442,44 @@ export class YouTubeAdapter implements PlatformAdapter {
             (typeof details?.title === 'string' && details.title.trim()
               ? details.title.trim()
               : undefined);
+          const publishedAt =
+            extractInnerTubePublishDate(payload) ?? entry.publishedAt;
 
-          resolvedByIndex[index] = {
-            externalId: entry.externalId,
-            url: entry.url ?? `https://www.youtube.com/shorts/${entry.externalId}`,
-            views: Math.round(parsedViews),
-            ...(resolvedTitle !== undefined ? { title: resolvedTitle } : {}),
+          return {
+            kind: 'ok',
+            video: {
+              externalId: entry.externalId,
+              url: entry.url ?? `https://www.youtube.com/shorts/${entry.externalId}`,
+              views: Math.round(parsedViews),
+              ...(resolvedTitle !== undefined ? { title: resolvedTitle } : {}),
+              ...(publishedAt !== undefined ? { publishedAt } : {}),
+            },
           };
         } catch {
-          warnings.push(
-            `Не вдалося завантажити дані для відео "${entry.title ?? entry.externalId}".`,
-          );
+          lastWarning = `Мережева помилка під час запиту відео "${entry.title ?? entry.externalId}".`;
+        }
+      }
+
+      return { kind: 'transient_fail', warning: lastWarning };
+    };
+
+    const worker = async (): Promise<void> => {
+      while (cursor < entries.length) {
+        const index = cursor;
+        cursor += 1;
+        const entry = entries[index];
+        if (!entry) {
+          continue;
+        }
+
+        const outcome = await fetchSingleEntryWithRetry(entry);
+        if (outcome.kind === 'ok') {
+          resolvedByIndex[index] = outcome.video;
+        } else {
+          if (outcome.kind === 'transient_fail') {
+            transientFailureCount += 1;
+          }
+          warnings.push(outcome.warning);
         }
       }
     };
@@ -399,6 +490,23 @@ export class YouTubeAdapter implements PlatformAdapter {
     const videos = resolvedByIndex.filter(
       (item): item is VideoEntry => item !== null,
     );
+
+    // Completeness Guard: never allow rate-limited partial scans (e.g. 23 of 71 videos) to overwrite real totals!
+    if (
+      transientFailureCount > 0 &&
+      (videos.length === 0 ||
+        (entries.length >= COMPLETENESS_MIN_ENTRIES &&
+          videos.length < Math.ceil(entries.length * COMPLETENESS_MIN_RATIO)))
+    ) {
+      throw new PlatformAdapterError({
+        code: 'RATE_LIMITED',
+        platform: 'youtube',
+        message: `Incomplete YouTube InnerTube resolution: resolved only ${String(videos.length)} of ${String(entries.length)} Shorts (${String(transientFailureCount)} transient failures).`,
+        userMessageUk: `YouTube тимчасово обмежив часті запити (вдалося отримати лише ${String(videos.length)} із ${String(entries.length)} відео). Попередні точні дані збережено — зачекайте 1–2 хвилини та спробуйте ще раз.`,
+        fallbackRecommended: false,
+      });
+    }
+
     return { videos, warnings };
   }
 
@@ -533,11 +641,16 @@ export class YouTubeAdapter implements PlatformAdapter {
           typeof snippet?.title === 'string' && snippet.title.trim()
             ? snippet.title.trim()
             : undefined;
+        const publishedAt =
+          typeof snippet?.publishedAt === 'string' && snippet.publishedAt.trim()
+            ? snippet.publishedAt.trim()
+            : undefined;
 
         videos.push({
           views: Math.round(parsedViews),
           ...(id !== undefined ? { externalId: id, url: `https://www.youtube.com/shorts/${id}` } : {}),
           ...(title !== undefined ? { title } : {}),
+          ...(publishedAt !== undefined ? { publishedAt } : {}),
         });
       }
     }

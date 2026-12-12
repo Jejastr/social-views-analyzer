@@ -480,14 +480,28 @@ export function App() {
     if (visibleAccounts.length === 0) {
       return;
     }
-    for (const item of visibleAccounts) {
+    for (let i = 0; i < visibleAccounts.length; i += 1) {
+      const item = visibleAccounts[i];
+      if (!item) {
+        continue;
+      }
+      if (i > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      }
       await handleAutoScan(item.account);
     }
   }, [visibleAccounts, handleAutoScan]);
 
   const handleScanProject = useCallback(
     async (projectAccounts: readonly Account[]) => {
-      for (const acc of projectAccounts) {
+      for (let i = 0; i < projectAccounts.length; i += 1) {
+        const acc = projectAccounts[i];
+        if (!acc) {
+          continue;
+        }
+        if (i > 0) {
+          await new Promise((resolve) => setTimeout(resolve, 700));
+        }
         await handleAutoScan(acc);
       }
     },
@@ -1189,6 +1203,7 @@ export function App() {
         isScanning={detailsAccount !== null && scanningIds.has(detailsAccount.id)}
         refreshTrigger={drawerRefreshTrigger}
         onAutoScan={(acc) => void handleAutoScan(acc)}
+        onSnapshotDeleted={() => void loadDashboard()}
         onClose={() => setDetailsAccount(null)}
       />
 

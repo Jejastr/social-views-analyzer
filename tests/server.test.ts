@@ -397,10 +397,11 @@ describe('Fastify REST API Server (src/server/app.ts)', () => {
         .totalViews,
     ).toBe(35_000);
 
-    // Meta settings: never leaks raw secret token
+    // Settings: never leaks raw secret tokens/keys, and supports DELETE /api/snapshots/:id
     const metaInit = await app.inject({ method: 'GET', url: '/api/settings/meta' });
     expect(metaInit.statusCode).toBe(200);
     expect(metaInit.json()).toEqual({
+      hasYoutubeApiKey: false,
       hasToken: false,
       instagramBusinessAccountId: '',
       facebookPageId: '',
@@ -410,6 +411,7 @@ describe('Fastify REST API Server (src/server/app.ts)', () => {
       method: 'POST',
       url: '/api/settings/meta',
       payload: {
+        youtubeApiKey: 'AIzaSy_secret_yt_key',
         metaAccessToken: 'EAAB_secret_token_123',
         instagramBusinessAccountId: '17841400001',
         facebookPageId: '9988776655',
@@ -418,10 +420,27 @@ describe('Fastify REST API Server (src/server/app.ts)', () => {
     expect(metaSave.statusCode).toBe(200);
     const savedJson = metaSave.json() as Record<string, unknown>;
     expect(savedJson).toEqual({
+      hasYoutubeApiKey: true,
       hasToken: true,
       instagramBusinessAccountId: '17841400001',
       facebookPageId: '9988776655',
     });
     expect(JSON.stringify(savedJson)).not.toContain('EAAB_secret_token_123');
+    expect(JSON.stringify(savedJson)).not.toContain('AIzaSy_secret_yt_key');
+
+    const firstSnapId = (
+      fbPasteRes.json() as { snapshot: { id: number } }
+    ).snapshot.id;
+    const delSnapRes = await app.inject({
+      method: 'DELETE',
+      url: `/api/snapshots/${String(firstSnapId)}`,
+    });
+    expect(delSnapRes.statusCode).toBe(204);
+
+    const delMissingSnap = await app.inject({
+      method: 'DELETE',
+      url: `/api/snapshots/${String(firstSnapId)}`,
+    });
+    expect(delMissingSnap.statusCode).toBe(404);
   });
 });
