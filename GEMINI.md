@@ -51,4 +51,6 @@
   - Етап 2 (`feat/platform-adapters`) — Усі 4 адаптери (`YouTubeAdapter`, `TikTokAdapter`, `InstagramAdapter`, `FacebookAdapter`), `YtDlpRunner`, `AdapterRegistry`, `AccountScannerService`, `.env.example`, злито в `main`.
   - Етап 3 (`feat/web-ui`) — Fastify REST API сервер, україномовний React + Vite PWA дашборд (світла/темна тема, нативні `<dialog>`, адаптивні таблиці історії), `start.cmd` для Windows, 49/49 тестів, злито в `main`.
   - Етап 4 (`release/v1.0.0`) — Фінальне Code Review, повна документація в `README.md`, верифікація тестів/збірки та тег `v1.0.0`.
-- **Наступні можливі покращення (v1.1+):** експорт історії в CSV/JSON, графіки динаміки переглядів, автооновлення всіх акаунтів однією кнопкою, підтримка кількох Meta-акаунтів із окремими ID.
+- **Поточний етап (v1.1 — Нативний UX/UI-редизайн):**
+  - Додано дизайн-систему Mantine UI v9 + Lucide Icons, папкову систему для ГЕО (PR `#4`), правило достовірності даних та пояснення лічильників YouTube (PR `#5`).
+  - Детальний план нативного UX/UI-редизайну зафіксовано в `docs/STAGE_5_UX_REDESIGN_PLAN.md` — готово до реалізації на моделі **Carbon** у гілці `feat/native-ux-redesign`.
