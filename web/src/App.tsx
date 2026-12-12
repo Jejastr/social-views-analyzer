@@ -18,7 +18,14 @@ import {
   Download,
   Link2,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type FormEvent,
+} from 'react';
 
 import {
   ApiRequestError,
@@ -46,6 +53,11 @@ import {
 } from './components/FolderSidebar';
 import { GlobalStatsBar } from './components/GlobalStatsBar';
 import { HistoryDialog } from './components/HistoryDialog';
+import { ProjectGroupCard } from './components/ProjectGroupCard';
+import {
+  ScopeFilterBar,
+  type PlatformCountChip,
+} from './components/ScopeFilterBar';
 import type {
   Account,
   DashboardSummary,
@@ -54,6 +66,11 @@ import type {
   Platform,
 } from './types';
 import { deriveAccountNameFromUrl, formatNumber } from './utils/format';
+import {
+  collectDistinctProjectNames,
+  groupAndSortAccounts,
+  type AccountSortBy,
+} from './utils/projects';
 
 const EMPTY_SUMMARY: DashboardSummary = {
   accounts: [],
@@ -64,13 +81,22 @@ const EMPTY_SUMMARY: DashboardSummary = {
   globalAverageViews: 0,
 };
 
+const PLATFORM_ORDER: readonly Platform[] = [
+  'youtube',
+  'tiktok',
+  'instagram',
+  'facebook',
+];
+
 export function App() {
+  const quickProjectListId = useId();
   const [navOpened, { toggle: toggleNav, close: closeNav }] = useDisclosure();
-  // Native List View ('table') is the calm default view per Stage 5 UX plan
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [activeFilter, setActiveFilter] = useState<ActiveFolderFilter>({
     kind: 'all',
   });
+  const [selectedPlatform, setSelectedPlatform] = useState<Platform | 'all'>('all');
+  const [sortBy, setSortBy] = useState<AccountSortBy>('views');
 
   const [summary, setSummary] = useState<DashboardSummary>(EMPTY_SUMMARY);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
@@ -86,6 +112,7 @@ export function App() {
 
   const [quickUrl, setQuickUrl] = useState('');
   const [quickName, setQuickName] = useState('');
+  const [quickProjectName, setQuickProjectName] = useState('');
   const [quickFolderValue, setQuickFolderValue] = useState<string>('');
   const [isQuickAdding, setIsQuickAdding] = useState(false);
 
@@ -122,6 +149,7 @@ export function App() {
   }, [loadDashboard]);
 
   useEffect(() => {
+    setSelectedPlatform('all');
     if (activeFilter.kind === 'folder') {
       setQuickFolderValue(String(activeFilter.folderId));
     } else {
@@ -132,6 +160,11 @@ export function App() {
   const foldersList = useMemo(
     () => summary.folders.map((item) => item.folder),
     [summary.folders],
+  );
+
+  const existingProjects = useMemo(
+    () => collectDistinctProjectNames(summary.accounts),
+    [summary.accounts],
   );
 
   const unassignedCount = useMemo(
@@ -152,7 +185,7 @@ export function App() {
     }
   }, [activeFilter, activeFolderObj, isInitialLoading]);
 
-  const visibleAccounts = useMemo(() => {
+  const folderScopedAccounts = useMemo(() => {
     if (activeFilter.kind === 'all') {
       return summary.accounts;
     }
@@ -163,6 +196,45 @@ export function App() {
       (a) => a.account.folderId === activeFilter.folderId,
     );
   }, [summary.accounts, activeFilter]);
+
+  const availablePlatforms = useMemo<readonly PlatformCountChip[]>(() => {
+    const counts: Record<Platform, number> = {
+      youtube: 0,
+      tiktok: 0,
+      instagram: 0,
+      facebook: 0,
+    };
+    for (const item of folderScopedAccounts) {
+      counts[item.account.platform] += 1;
+    }
+    return PLATFORM_ORDER.filter((p) => counts[p] > 0).map((platform) => ({
+      platform,
+      count: counts[platform],
+    }));
+  }, [folderScopedAccounts]);
+
+  useEffect(() => {
+    if (
+      selectedPlatform !== 'all' &&
+      !availablePlatforms.some((item) => item.platform === selectedPlatform)
+    ) {
+      setSelectedPlatform('all');
+    }
+  }, [selectedPlatform, availablePlatforms]);
+
+  const visibleAccounts = useMemo(() => {
+    if (selectedPlatform === 'all') {
+      return folderScopedAccounts;
+    }
+    return folderScopedAccounts.filter(
+      (item) => item.account.platform === selectedPlatform,
+    );
+  }, [folderScopedAccounts, selectedPlatform]);
+
+  const displayItems = useMemo(
+    () => groupAndSortAccounts(visibleAccounts, sortBy),
+    [visibleAccounts, sortBy],
+  );
 
   const scopedMetrics = useMemo(() => {
     let totalViews = 0;
@@ -249,6 +321,15 @@ export function App() {
     }
   }, [visibleAccounts, handleAutoScan]);
 
+  const handleScanProject = useCallback(
+    async (projectAccounts: readonly Account[]) => {
+      for (const acc of projectAccounts) {
+        await handleAutoScan(acc);
+      }
+    },
+    [handleAutoScan],
+  );
+
   const handleInstallYtDlp = useCallback(
     async (accountToScanAfter?: Account) => {
       setIsInstallingYtDlp(true);
@@ -302,6 +383,7 @@ export function App() {
       if (existing) {
         setQuickUrl('');
         setQuickName('');
+        setQuickProjectName('');
         await handleAutoScan(existing.account);
         return;
       }
@@ -311,13 +393,16 @@ export function App() {
         const resolvedName =
           quickName.trim() || deriveAccountNameFromUrl(trimmedUrl);
         const folderId = quickFolderValue ? Number(quickFolderValue) : null;
+        const projectName = quickProjectName.trim() || null;
         const created = await createAccount({
           name: resolvedName,
           url: trimmedUrl,
           folderId,
+          projectName,
         });
         setQuickUrl('');
         setQuickName('');
+        setQuickProjectName('');
         await loadDashboard();
         await handleAutoScan(created);
       } catch (error) {
@@ -333,6 +418,7 @@ export function App() {
     [
       quickUrl,
       quickName,
+      quickProjectName,
       quickFolderValue,
       summary.accounts,
       loadDashboard,
@@ -346,6 +432,7 @@ export function App() {
       url: string;
       platform?: Platform;
       folderId: number | null;
+      projectName: string | null;
     }) => {
       if (editingAccount) {
         await updateAccount(editingAccount.id, input);
@@ -368,6 +455,25 @@ export function App() {
       } catch (error) {
         setStatusMessage(
           error instanceof Error ? error.message : 'Не вдалося перемістити сторінку.',
+        );
+      }
+    },
+    [loadDashboard],
+  );
+
+  const handleAssignProject = useCallback(
+    async (account: Account, projectName: string | null) => {
+      try {
+        await updateAccount(account.id, { projectName });
+        setStatusMessage(
+          projectName
+            ? `«${account.name}» додано до проєкту «${projectName}».`
+            : `«${account.name}» відокремлено з проєкту.`,
+        );
+        await loadDashboard();
+      } catch (error) {
+        setStatusMessage(
+          error instanceof Error ? error.message : 'Не вдалося оновити проєкт.',
         );
       }
     },
@@ -561,18 +667,37 @@ export function App() {
                 >
                   <TextInput
                     flex={1}
-                    miw={180}
+                    miw={170}
                     size="xs"
                     name="quickName"
                     label="Назва для себе (необов’язково)"
-                    placeholder="Якщо залишити порожнім — візьмемо з посилання"
+                    placeholder="Якщо порожньо — візьмемо з посилання"
                     value={quickName}
                     onChange={(e) => setQuickName(e.currentTarget.value)}
                   />
 
+                  <TextInput
+                    flex={1}
+                    miw={170}
+                    size="xs"
+                    name="quickProject"
+                    list={quickProjectListId}
+                    label="Спільний проєкт (необов’язково)"
+                    placeholder="Одна назва для YT / TT / IG / FB"
+                    value={quickProjectName}
+                    onChange={(e) => setQuickProjectName(e.currentTarget.value)}
+                  />
+                  {existingProjects.length > 0 && (
+                    <datalist id={quickProjectListId}>
+                      {existingProjects.map((proj) => (
+                        <option key={proj} value={proj} />
+                      ))}
+                    </datalist>
+                  )}
+
                   {foldersList.length > 0 && (
                     <Select
-                      w={200}
+                      w={190}
                       size="xs"
                       name="quickFolder"
                       label="Папка / ГЕО"
@@ -611,10 +736,11 @@ export function App() {
             </Alert>
           )}
 
-          {visibleAccounts.length > 0 && (
+          {folderScopedAccounts.length > 0 && (
             <GlobalStatsBar
               sectionTitle={sectionTitle}
               accounts={visibleAccounts}
+              folders={foldersList}
               totalViews={scopedMetrics.totalViews}
               videoCount={scopedMetrics.videoCount}
               averageViews={scopedMetrics.averageViews}
@@ -639,6 +765,18 @@ export function App() {
             </Alert>
           )}
 
+          {folderScopedAccounts.length > 0 && (
+            <ScopeFilterBar
+              availablePlatforms={availablePlatforms}
+              selectedPlatform={selectedPlatform}
+              onSelectPlatform={setSelectedPlatform}
+              totalCountInFolder={folderScopedAccounts.length}
+              visibleItemCount={displayItems.length}
+              sortBy={sortBy}
+              onChangeSortBy={setSortBy}
+            />
+          )}
+
           {isInitialLoading ? (
             <Group justify="center" py="xl" gap="xs">
               <Loader size="xs" />
@@ -647,7 +785,10 @@ export function App() {
               </Text>
             </Group>
           ) : visibleAccounts.length === 0 ? (
-            <div className="obsidian-bento-card" style={{ padding: '40px 24px', textAlign: 'center' }}>
+            <div
+              className="obsidian-bento-card"
+              style={{ padding: '40px 24px', textAlign: 'center' }}
+            >
               <Stack align="center" gap={6} maw={440} mx="auto">
                 <Text fw={600} size="md">
                   {activeFilter.kind === 'folder'
@@ -663,21 +804,25 @@ export function App() {
           ) : (
             <>
               <Text size="xs" c="dimmed" px={4}>
-                Натисніть на будь-яку картку, щоб відкрити список усіх відео та історію підрахунків
+                Натисніть на будь-яку картку (або розгорніть спільний проєкт), щоб відкрити
+                список усіх відео, графік росту та історію підрахунків
               </Text>
 
               {viewMode === 'table' ? (
                 <AccountsTableView
-                  accounts={visibleAccounts}
+                  items={displayItems}
                   folders={foldersList}
+                  existingProjects={existingProjects}
                   showFolderColumn={activeFilter.kind === 'all' && foldersList.length > 0}
                   scanningIds={scanningIds}
                   isInstallingYtDlp={isInstallingYtDlp}
                   notices={cardNotices}
+                  onScanProject={(accs) => void handleScanProject(accs)}
                   onAutoScan={(acc) => void handleAutoScan(acc)}
                   onInstallYtDlpAndScan={(acc) => void handleInstallYtDlp(acc)}
                   onOpenDetails={(acc) => setDetailsAccount(acc)}
                   onMoveToFolder={(acc, fid) => void handleMoveToFolder(acc, fid)}
+                  onAssignProject={(acc, proj) => void handleAssignProject(acc, proj)}
                   onOpenFallback={(acc) => setFallbackAccount(acc)}
                   onEdit={(acc) => {
                     setEditingAccount(acc);
@@ -687,27 +832,58 @@ export function App() {
                 />
               ) : (
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={14}>
-                  {visibleAccounts.map((overview) => (
-                    <AccountCard
-                      key={overview.account.id}
-                      overview={overview}
-                      folders={foldersList}
-                      showFolderBadge={activeFilter.kind === 'all'}
-                      isScanning={scanningIds.has(overview.account.id)}
-                      isInstallingYtDlp={isInstallingYtDlp}
-                      notice={cardNotices[overview.account.id]}
-                      onAutoScan={(acc) => void handleAutoScan(acc)}
-                      onInstallYtDlpAndScan={(acc) => void handleInstallYtDlp(acc)}
-                      onMoveToFolder={(acc, fid) => void handleMoveToFolder(acc, fid)}
-                      onOpenFallback={(acc) => setFallbackAccount(acc)}
-                      onOpenDetails={(acc) => setDetailsAccount(acc)}
-                      onEdit={(acc) => {
-                        setEditingAccount(acc);
-                        setIsAccountFormOpen(true);
-                      }}
-                      onDelete={(acc) => setDeletingAccount(acc)}
-                    />
-                  ))}
+                  {displayItems.map((item) =>
+                    item.kind === 'project' ? (
+                      <ProjectGroupCard
+                        key={`proj-card-${item.projectKey}`}
+                        group={item}
+                        folders={foldersList}
+                        existingProjects={existingProjects}
+                        showFolderBadge={activeFilter.kind === 'all'}
+                        scanningIds={scanningIds}
+                        isInstallingYtDlp={isInstallingYtDlp}
+                        notices={cardNotices}
+                        onScanProject={(accs) => void handleScanProject(accs)}
+                        onAutoScan={(acc) => void handleAutoScan(acc)}
+                        onInstallYtDlpAndScan={(acc) => void handleInstallYtDlp(acc)}
+                        onOpenDetails={(acc) => setDetailsAccount(acc)}
+                        onMoveToFolder={(acc, fid) => void handleMoveToFolder(acc, fid)}
+                        onAssignProject={(acc, proj) =>
+                          void handleAssignProject(acc, proj)
+                        }
+                        onOpenFallback={(acc) => setFallbackAccount(acc)}
+                        onEdit={(acc) => {
+                          setEditingAccount(acc);
+                          setIsAccountFormOpen(true);
+                        }}
+                        onDelete={(acc) => setDeletingAccount(acc)}
+                      />
+                    ) : (
+                      <AccountCard
+                        key={item.overview.account.id}
+                        overview={item.overview}
+                        folders={foldersList}
+                        existingProjects={existingProjects}
+                        showFolderBadge={activeFilter.kind === 'all'}
+                        isScanning={scanningIds.has(item.overview.account.id)}
+                        isInstallingYtDlp={isInstallingYtDlp}
+                        notice={cardNotices[item.overview.account.id]}
+                        onAutoScan={(acc) => void handleAutoScan(acc)}
+                        onInstallYtDlpAndScan={(acc) => void handleInstallYtDlp(acc)}
+                        onMoveToFolder={(acc, fid) => void handleMoveToFolder(acc, fid)}
+                        onAssignProject={(acc, proj) =>
+                          void handleAssignProject(acc, proj)
+                        }
+                        onOpenFallback={(acc) => setFallbackAccount(acc)}
+                        onOpenDetails={(acc) => setDetailsAccount(acc)}
+                        onEdit={(acc) => {
+                          setEditingAccount(acc);
+                          setIsAccountFormOpen(true);
+                        }}
+                        onDelete={(acc) => setDeletingAccount(acc)}
+                      />
+                    ),
+                  )}
                 </SimpleGrid>
               )}
             </>
@@ -726,6 +902,7 @@ export function App() {
         isOpen={isAccountFormOpen}
         editingAccount={editingAccount}
         folders={foldersList}
+        existingProjects={existingProjects}
         defaultFolderId={
           activeFilter.kind === 'folder' ? activeFilter.folderId : null
         }

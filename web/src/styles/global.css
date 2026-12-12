@@ -543,3 +543,178 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* v1.3 Unified Multi-Platform Project Cards */
+.obsidian-project-card {
+  container-type: inline-size;
+  background-color: var(--obsidian-card);
+  border: 1px solid var(--obsidian-border);
+  border-radius: 18px;
+  box-shadow: var(--obsidian-shadow);
+  overflow: hidden;
+  transition: border-color 130ms ease;
+}
+
+.obsidian-project-card:has(.project-header-trigger:hover) {
+  border-color: var(--obsidian-border-hover);
+}
+
+.obsidian-project-card:has(.project-header-trigger:focus-visible) {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+.obsidian-project-header {
+  position: relative;
+  padding: 14px 16px;
+  transition: background-color 130ms ease;
+}
+
+.obsidian-project-header:has(.project-header-trigger:hover) {
+  background-color: var(--obsidian-card-hover);
+}
+
+.project-header-trigger {
+  all: unset;
+  cursor: pointer;
+  font-weight: 600;
+  color: inherit;
+  display: inline;
+}
+
+.project-header-trigger:focus-visible {
+  outline: none;
+}
+
+.project-header-trigger::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.obsidian-project-header :is(a, button:not(.project-header-trigger), input) {
+  position: relative;
+  z-index: 1;
+}
+
+.obsidian-project-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background-color: rgba(245, 158, 11, 0.13);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.22);
+}
+
+[data-mantine-color-scheme='light'] .obsidian-project-tag {
+  background-color: rgba(245, 158, 11, 0.11);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.22);
+}
+
+.obsidian-mini-platform-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 26px;
+  block-size: 22px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  border: 1px solid var(--obsidian-border);
+}
+
+.obsidian-project-members {
+  border-block-start: 1px solid var(--obsidian-border);
+  background-color: var(--obsidian-subtle);
+  padding: 8px 10px 10px;
+}
+
+.obsidian-project-member-row {
+  position: relative;
+  border-radius: 12px;
+  padding: 9px 12px;
+  transition: background-color 120ms ease;
+}
+
+.obsidian-project-member-row:has(.card-primary-trigger:hover) {
+  background-color: var(--obsidian-card-hover);
+}
+
+.obsidian-project-member-row:has(.card-primary-trigger:focus-visible) {
+  outline: 2px solid #fbbf24;
+  outline-offset: -2px;
+}
+
+.obsidian-project-member-row :is(a, button:not(.card-primary-trigger), input) {
+  position: relative;
+  z-index: 1;
+}
+
+/* v1.3 Progressive Scope Filter Bar */
+.obsidian-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.obsidian-filter-chip {
+  appearance: none;
+  border: 1px solid var(--obsidian-border);
+  background-color: var(--obsidian-card);
+  color: var(--obsidian-muted);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.obsidian-filter-chip:hover {
+  border-color: var(--obsidian-border-hover);
+  color: var(--obsidian-fg);
+}
+
+.obsidian-filter-chip.is-active {
+  background-color: var(--obsidian-accent-bg);
+  color: var(--obsidian-accent-fg);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.obsidian-filter-chip:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+/* v1.3 Real Views Growth SVG Chart */
+.obsidian-growth-chart-box {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background-color: var(--obsidian-card);
+  border: 1px solid var(--obsidian-border);
+}
+
+.obsidian-chart-point {
+  cursor: pointer;
+  transition: r 120ms ease;
+}
+
+.obsidian-chart-point:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}

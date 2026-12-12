@@ -43,6 +43,7 @@ interface AccountRow {
   platform: string;
   url: string;
   folder_id: number | null;
+  project_name: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -94,6 +95,14 @@ function mapFolderRow(row: FolderRow): Folder {
   };
 }
 
+function normalizeProjectName(raw: string | null | undefined): string | null {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 function mapAccountRow(row: AccountRow): Account {
   if (!isValidPlatform(row.platform)) {
     throw new Error(`Unexpected platform stored in database: ${row.platform}`);
@@ -104,6 +113,7 @@ function mapAccountRow(row: AccountRow): Account {
     platform: row.platform,
     url: row.url,
     folderId: row.folder_id === null ? null : Number(row.folder_id),
+    projectName: normalizeProjectName(row.project_name),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -259,13 +269,14 @@ export class AnalyticsRepository {
     if (folderId !== null && this.getFolderById(folderId) === null) {
       throw new Error(`Folder with id ${String(folderId)} does not exist.`);
     }
+    const projectName = normalizeProjectName(input.projectName);
 
     const now = new Date().toISOString();
     const stmt = this.db.prepare(`
-      INSERT INTO accounts (name, platform, url, folder_id, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO accounts (name, platform, url, folder_id, project_name, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
-    const result = stmt.run(name, platform, url, folderId, now, now);
+    const result = stmt.run(name, platform, url, folderId, projectName, now, now);
     const insertedId = Number(result.lastInsertRowid);
 
     const created = this.getAccountById(insertedId);
@@ -277,7 +288,7 @@ export class AnalyticsRepository {
 
   public getAccountById(id: number): Account | null {
     const stmt = this.db.prepare(`
-      SELECT id, name, platform, url, folder_id, created_at, updated_at
+      SELECT id, name, platform, url, folder_id, project_name, created_at, updated_at
       FROM accounts
       WHERE id = ?
     `);
@@ -287,7 +298,7 @@ export class AnalyticsRepository {
 
   public listAccounts(): Account[] {
     const stmt = this.db.prepare(`
-      SELECT id, name, platform, url, folder_id, created_at, updated_at
+      SELECT id, name, platform, url, folder_id, project_name, created_at, updated_at
       FROM accounts
       ORDER BY id ASC
     `);
@@ -329,14 +340,18 @@ export class AnalyticsRepository {
     if (folderId !== null && this.getFolderById(folderId) === null) {
       throw new Error(`Folder with id ${String(folderId)} does not exist.`);
     }
+    const projectName =
+      input.projectName !== undefined
+        ? normalizeProjectName(input.projectName)
+        : existing.projectName;
 
     const now = new Date().toISOString();
     const stmt = this.db.prepare(`
       UPDATE accounts
-      SET name = ?, platform = ?, url = ?, folder_id = ?, updated_at = ?
+      SET name = ?, platform = ?, url = ?, folder_id = ?, project_name = ?, updated_at = ?
       WHERE id = ?
     `);
-    stmt.run(name, platform, url, folderId, now, id);
+    stmt.run(name, platform, url, folderId, projectName, now, id);
 
     return this.getAccountById(id);
   }

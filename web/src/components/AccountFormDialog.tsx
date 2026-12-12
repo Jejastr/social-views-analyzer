@@ -7,7 +7,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 
 import type { Account, Folder, Platform } from '../types';
 import { detectPlatformClient, PLATFORM_LABELS } from '../utils/format';
@@ -16,6 +16,7 @@ export interface AccountFormDialogProps {
   isOpen: boolean;
   editingAccount: Account | null;
   folders: readonly Folder[];
+  existingProjects: readonly string[];
   defaultFolderId: number | null;
   onClose: () => void;
   onSubmit: (data: {
@@ -23,6 +24,7 @@ export interface AccountFormDialogProps {
     url: string;
     platform?: Platform;
     folderId: number | null;
+    projectName: string | null;
   }) => Promise<void>;
 }
 
@@ -30,12 +32,15 @@ export function AccountFormDialog({
   isOpen,
   editingAccount,
   folders,
+  existingProjects,
   defaultFolderId,
   onClose,
   onSubmit,
 }: AccountFormDialogProps) {
+  const projectListId = useId();
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
+  const [projectName, setProjectName] = useState('');
   const [platformOverride, setPlatformOverride] = useState<Platform | ''>('');
   const [folderValue, setFolderValue] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -49,6 +54,7 @@ export function AccountFormDialog({
     if (editingAccount) {
       setName(editingAccount.name);
       setUrl(editingAccount.url);
+      setProjectName(editingAccount.projectName ?? '');
       setPlatformOverride(editingAccount.platform);
       setFolderValue(
         editingAccount.folderId !== null ? String(editingAccount.folderId) : '',
@@ -56,6 +62,7 @@ export function AccountFormDialog({
     } else {
       setName('');
       setUrl('');
+      setProjectName('');
       setPlatformOverride('');
       setFolderValue(defaultFolderId !== null ? String(defaultFolderId) : '');
     }
@@ -79,10 +86,12 @@ export function AccountFormDialog({
     try {
       const resolvedPlatform = platformOverride || detectedPlatform || undefined;
       const folderId = folderValue ? Number(folderValue) : null;
+      const normalizedProject = projectName.trim() || null;
       await onSubmit({
         name: name.trim(),
         url: url.trim(),
         folderId,
+        projectName: normalizedProject,
         ...(resolvedPlatform !== undefined ? { platform: resolvedPlatform } : {}),
       });
       onClose();
@@ -115,7 +124,7 @@ export function AccountFormDialog({
             name="accountName"
             required
             data-autofocus
-            placeholder="Наприклад: Мій TikTok або YouTube США"
+            placeholder="Наприклад: Будні TikTok або YouTube США"
             value={name}
             onChange={(e) => setName(e.currentTarget.value)}
           />
@@ -137,6 +146,25 @@ export function AccountFormDialog({
             value={url}
             onChange={(e) => setUrl(e.currentTarget.value)}
           />
+
+          <div>
+            <TextInput
+              label="Спільний проєкт (необов’язково)"
+              name="projectName"
+              list={projectListId}
+              placeholder="Наприклад: Будні без фільтрів"
+              description="Вкажіть одну назву для YouTube, TikTok, Instagram і Facebook з однаковим контентом — програма автоматично підсумує їх разом"
+              value={projectName}
+              onChange={(e) => setProjectName(e.currentTarget.value)}
+            />
+            {existingProjects.length > 0 && (
+              <datalist id={projectListId}>
+                {existingProjects.map((proj) => (
+                  <option key={proj} value={proj} />
+                ))}
+              </datalist>
+            )}
+          </div>
 
           <Select
             label="Папка / ГЕО"

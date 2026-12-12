@@ -14,12 +14,14 @@ import {
   ChevronRight,
   ClipboardPaste,
   Download,
+  FolderKanban,
   Inbox,
   Info,
   MoreHorizontal,
   Pencil,
   RefreshCw,
   Trash2,
+  Unlink,
 } from 'lucide-react';
 
 import type { Account, AccountOverview, Folder } from '../types';
@@ -41,6 +43,7 @@ export interface CardFallbackNotice {
 export interface AccountCardProps {
   overview: AccountOverview;
   folders: readonly Folder[];
+  existingProjects: readonly string[];
   showFolderBadge: boolean;
   isScanning: boolean;
   isInstallingYtDlp: boolean;
@@ -48,6 +51,7 @@ export interface AccountCardProps {
   onAutoScan: (account: Account) => void;
   onInstallYtDlpAndScan: (account: Account) => void;
   onMoveToFolder: (account: Account, folderId: number | null) => void;
+  onAssignProject: (account: Account, projectName: string | null) => void;
   onOpenFallback: (account: Account) => void;
   onOpenDetails: (account: Account) => void;
   onEdit: (account: Account) => void;
@@ -57,6 +61,7 @@ export interface AccountCardProps {
 export function AccountCard({
   overview,
   folders,
+  existingProjects,
   showFolderBadge,
   isScanning,
   isInstallingYtDlp,
@@ -64,6 +69,7 @@ export function AccountCard({
   onAutoScan,
   onInstallYtDlpAndScan,
   onMoveToFolder,
+  onAssignProject,
   onOpenFallback,
   onOpenDetails,
   onEdit,
@@ -105,7 +111,7 @@ export function AccountCard({
                 </button>
               </h3>
 
-              <Group gap={6} mt={3}>
+              <Group gap={6} mt={3} wrap="wrap">
                 <Text size="xs" c="dimmed">
                   {PLATFORM_LABELS[account.platform]}
                 </Text>
@@ -114,11 +120,16 @@ export function AccountCard({
                     · {assignedFolder.name}
                   </Text>
                 )}
+                {account.projectName && (
+                  <span className="obsidian-project-tag">
+                    {account.projectName}
+                  </span>
+                )}
               </Group>
             </div>
           </Group>
 
-          <Menu position="bottom-end" withinPortal shadow="md" width={220}>
+          <Menu position="bottom-end" withinPortal shadow="md" width={230}>
             <Menu.Target>
               <ActionIcon
                 variant="subtle"
@@ -130,6 +141,38 @@ export function AccountCard({
               </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
+              <Menu.Label>Спільний проєкт</Menu.Label>
+              {account.projectName && (
+                <Menu.Item
+                  leftSection={<Unlink size={14} />}
+                  onClick={() => onAssignProject(account, null)}
+                >
+                  Відокремити з проєкту
+                </Menu.Item>
+              )}
+              {existingProjects.map((proj) => (
+                <Menu.Item
+                  key={proj}
+                  leftSection={<FolderKanban size={14} />}
+                  rightSection={
+                    account.projectName?.toLocaleLowerCase('uk-UA') ===
+                    proj.toLocaleLowerCase('uk-UA') ? (
+                      <Check size={14} />
+                    ) : null
+                  }
+                  onClick={() => onAssignProject(account, proj)}
+                >
+                  {proj}
+                </Menu.Item>
+              ))}
+              <Menu.Item
+                leftSection={<Pencil size={14} />}
+                onClick={() => onEdit(account)}
+              >
+                Вказати назву проєкту...
+              </Menu.Item>
+
+              <Menu.Divider />
               <Menu.Label>Папка / ГЕО</Menu.Label>
               <Menu.Item
                 leftSection={<Inbox size={14} />}

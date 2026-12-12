@@ -1,4 +1,4 @@
-import type { Platform, SnapshotSource } from '../types';
+import type { Platform, SnapshotSource } from '../types.js';
 
 const numberFormatter = new Intl.NumberFormat('uk-UA');
 

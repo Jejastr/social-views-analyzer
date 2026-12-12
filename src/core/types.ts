@@ -73,6 +73,7 @@ export interface Account {
   platform: Platform;
   url: string;
   folderId: number | null;
+  projectName: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -82,6 +83,7 @@ export interface CreateAccountInput {
   platform?: Platform;
   url: string;
   folderId?: number | null;
+  projectName?: string | null;
 }
 
 export interface UpdateAccountInput {
@@ -89,6 +91,7 @@ export interface UpdateAccountInput {
   platform?: Platform;
   url?: string;
   folderId?: number | null;
+  projectName?: string | null;
 }
 
 export interface StoredVideoRecord {

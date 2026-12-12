@@ -170,11 +170,18 @@ describe('Fastify REST API Server (src/server/app.ts)', () => {
       payload: {
         name: 'Мій YouTube Shorts',
         url: 'https://www.youtube.com/@ua_shorts',
+        projectName: '  Спільний подкаст  ',
       },
     });
     expect(createRes.statusCode).toBe(201);
-    const created = createRes.json() as { id: number; platform: string; name: string };
+    const created = createRes.json() as {
+      id: number;
+      platform: string;
+      name: string;
+      projectName: string | null;
+    };
     expect(created.platform).toBe('youtube');
+    expect(created.projectName).toBe('Спільний подкаст');
 
     const listRes = await app.inject({ method: 'GET', url: '/api/accounts' });
     expect(listRes.statusCode).toBe(200);
@@ -183,10 +190,15 @@ describe('Fastify REST API Server (src/server/app.ts)', () => {
     const patchRes = await app.inject({
       method: 'PATCH',
       url: `/api/accounts/${String(created.id)}`,
-      payload: { name: 'Оновлений YouTube' },
+      payload: { name: 'Оновлений YouTube', projectName: '' },
     });
     expect(patchRes.statusCode).toBe(200);
-    expect((patchRes.json() as { name: string }).name).toBe('Оновлений YouTube');
+    expect(
+      patchRes.json() as { name: string; projectName: string | null },
+    ).toMatchObject({
+      name: 'Оновлений YouTube',
+      projectName: null,
+    });
 
     const missingPatch = await app.inject({
       method: 'PATCH',

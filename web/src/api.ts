@@ -128,6 +128,7 @@ export function createAccount(input: {
   url: string;
   platform?: Platform;
   folderId?: number | null;
+  projectName?: string | null;
 }): Promise<Account> {
   return requestJson<Account>('/api/accounts', {
     method: 'POST',
@@ -142,6 +143,7 @@ export function updateAccount(
     url?: string;
     platform?: Platform;
     folderId?: number | null;
+    projectName?: string | null;
   },
 ): Promise<Account> {
   return requestJson<Account>(`/api/accounts/${String(id)}`, {
