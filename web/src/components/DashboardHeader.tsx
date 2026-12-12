@@ -8,13 +8,24 @@ import {
   useComputedColorScheme,
   useMantineColorScheme,
 } from '@mantine/core';
-import { BarChart3, Moon, Plus, RefreshCw, Sun, X } from 'lucide-react';
+import {
+  BarChart3,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  RefreshCw,
+  Sun,
+  X,
+} from 'lucide-react';
 
 export type ViewMode = 'table' | 'cards';
 
 export interface DashboardHeaderProps {
   navOpened: boolean;
   onToggleNav: () => void;
+  sidebarCollapsed: boolean;
+  onToggleSidebarCollapsed: () => void;
   sectionTitle: string;
   sectionColor?: string;
   sectionCount: number;
@@ -28,6 +39,8 @@ export interface DashboardHeaderProps {
 export function DashboardHeader({
   navOpened,
   onToggleNav,
+  sidebarCollapsed,
+  onToggleSidebarCollapsed,
   sectionTitle,
   sectionColor,
   sectionCount,
@@ -56,6 +69,31 @@ export function DashboardHeader({
           size="sm"
           aria-label="Відкрити панель папок"
         />
+        <Tooltip
+          label={
+            sidebarCollapsed
+              ? 'Розгорнути панель (Ctrl+B)'
+              : 'Згорнути панель (Ctrl+B)'
+          }
+        >
+          <ActionIcon
+            variant="subtle"
+            color="gray"
+            size="sm"
+            visibleFrom="sm"
+            onClick={onToggleSidebarCollapsed}
+            aria-label={
+              sidebarCollapsed ? 'Розгорнути бічну панель' : 'Згорнути бічну панель'
+            }
+            aria-expanded={!sidebarCollapsed}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen size={16} />
+            ) : (
+              <PanelLeftClose size={16} />
+            )}
+          </ActionIcon>
+        </Tooltip>
         <span className="obsidian-logo-badge" aria-hidden="true">
           <BarChart3 size={16} strokeWidth={2.2} />
         </span>

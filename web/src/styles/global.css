@@ -143,6 +143,7 @@ body {
 
 /* Arc-style Rounded Folder Rail */
 .obsidian-rail-outer {
+  position: relative;
   block-size: 100%;
   padding: 10px 0 14px 14px;
 }
@@ -882,4 +883,66 @@ body {
 .obsidian-platform-action-chip:focus-visible {
   outline: 2px solid #fbbf24;
   outline-offset: 1px;
+}
+
+/* v1.6.1 Resizable & Collapsible Sidebar */
+.obsidian-rail-outer.is-collapsed {
+  padding: 10px 0 14px 10px;
+}
+
+.obsidian-rail-resizer {
+  position: absolute;
+  inset-block: 18px;
+  inset-inline-end: -6px;
+  inline-size: 12px;
+  cursor: col-resize;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  border-radius: 999px;
+  outline: none;
+}
+
+.obsidian-rail-resizer::after {
+  content: '';
+  inline-size: 3px;
+  block-size: 44px;
+  border-radius: 999px;
+  background-color: transparent;
+  transition: background-color 140ms ease, block-size 140ms ease;
+}
+
+.obsidian-rail-resizer:hover::after,
+.obsidian-rail-resizer:focus-visible::after,
+.obsidian-rail-resizer.is-resizing::after {
+  background-color: rgba(245, 158, 11, 0.55);
+  block-size: 68px;
+}
+
+@media (max-width: 48em) {
+  .obsidian-rail-resizer {
+    display: none;
+  }
+}
+
+.sidebar-item.is-collapsed {
+  justify-content: center;
+  padding: 9px 6px;
+  gap: 4px;
+}
+
+.sidebar-folder-monogram {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.sidebar-collapsed-divider {
+  block-size: 1px;
+  background-color: var(--obsidian-border);
+  margin: 6px 8px;
 }

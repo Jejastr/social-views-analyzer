@@ -12,7 +12,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { useDisclosure } from '@mantine/hooks';
+import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import {
   CheckCircle2,
   Download,
@@ -26,6 +26,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
 
 import {
@@ -103,9 +104,51 @@ const PLATFORM_ORDER: readonly Platform[] = [
   'facebook',
 ];
 
+const SIDEBAR_STORAGE_WIDTH_KEY = 'sva:sidebar-width';
+const SIDEBAR_STORAGE_COLLAPSED_KEY = 'sva:sidebar-collapsed';
+const SIDEBAR_DEFAULT_WIDTH = 256;
+const SIDEBAR_MIN_WIDTH = 190;
+const SIDEBAR_MAX_WIDTH = 380;
+const SIDEBAR_COLLAPSED_WIDTH = 74;
+const SIDEBAR_SNAP_COLLAPSE = 140;
+
+function clampSidebarWidth(value: number): number {
+  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(value)));
+}
+
+function readInitialSidebarWidth(): number {
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_STORAGE_WIDTH_KEY);
+    if (!raw) {
+      return SIDEBAR_DEFAULT_WIDTH;
+    }
+    const parsed = Number(raw);
+    return Number.isFinite(parsed)
+      ? clampSidebarWidth(parsed)
+      : SIDEBAR_DEFAULT_WIDTH;
+  } catch {
+    return SIDEBAR_DEFAULT_WIDTH;
+  }
+}
+
+function readInitialSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_COLLAPSED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export function App() {
   const quickProjectListId = useId();
   const [navOpened, { toggle: toggleNav, close: closeNav }] = useDisclosure();
+  const isMobile = useMediaQuery('(max-width: 48em)') ?? false;
+  const [sidebarWidth, setSidebarWidth] = useState<number>(readInitialSidebarWidth);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    readInitialSidebarCollapsed,
+  );
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const cleanupSidebarResizeRef = useRef<(() => void) | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [activeFilter, setActiveFilter] = useState<ActiveFolderFilter>({
     kind: 'all',
@@ -816,12 +859,139 @@ export function App() {
   const hasTypedUrl = quickUrl.trim().length > 0;
   const showAddBar =
     isAddBarOpen || (!isInitialLoading && summary.totalAccounts === 0);
+  const effectiveSidebarCollapsed = !isMobile && sidebarCollapsed;
+  const effectiveSidebarWidth = effectiveSidebarCollapsed
+    ? SIDEBAR_COLLAPSED_WIDTH
+    : sidebarWidth;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_WIDTH_KEY, String(sidebarWidth));
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }, [sidebarWidth]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        SIDEBAR_STORAGE_COLLAPSED_KEY,
+        String(sidebarCollapsed),
+      );
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (
+        !(event.ctrlKey || event.metaKey) ||
+        event.altKey ||
+        event.shiftKey ||
+        event.code !== 'KeyB'
+      ) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setSidebarCollapsed((prev) => !prev);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cleanupSidebarResizeRef.current?.();
+    };
+  }, []);
+
+  const handleStartSidebarResize = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (isMobile || event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      cleanupSidebarResizeRef.current?.();
+      setIsResizingSidebar(true);
+
+      const previousCursor = document.body.style.cursor;
+      const previousUserSelect = document.body.style.userSelect;
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+
+      const handlePointerMove = (moveEvent: PointerEvent): void => {
+        const nextX = moveEvent.clientX;
+        if (nextX < SIDEBAR_SNAP_COLLAPSE) {
+          setSidebarCollapsed(true);
+        } else {
+          setSidebarCollapsed(false);
+          setSidebarWidth(clampSidebarWidth(nextX));
+        }
+      };
+
+      const stopResize = (): void => {
+        window.removeEventListener('pointermove', handlePointerMove);
+        window.removeEventListener('pointerup', stopResize);
+        window.removeEventListener('pointercancel', stopResize);
+        document.body.style.cursor = previousCursor;
+        document.body.style.userSelect = previousUserSelect;
+        cleanupSidebarResizeRef.current = null;
+        setIsResizingSidebar(false);
+      };
+
+      cleanupSidebarResizeRef.current = stopResize;
+      window.addEventListener('pointermove', handlePointerMove);
+      window.addEventListener('pointerup', stopResize);
+      window.addEventListener('pointercancel', stopResize);
+    },
+    [isMobile],
+  );
+
+  const handleResetSidebarWidth = useCallback(() => {
+    setSidebarCollapsed(false);
+    setSidebarWidth(SIDEBAR_DEFAULT_WIDTH);
+  }, []);
+
+  const handleStepSidebarResize = useCallback(
+    (delta: number) => {
+      if (delta <= -900) {
+        setSidebarCollapsed(true);
+        return;
+      }
+      if (sidebarCollapsed && delta > 0) {
+        setSidebarCollapsed(false);
+        setSidebarWidth(SIDEBAR_MIN_WIDTH);
+        return;
+      }
+      const next = sidebarWidth + delta;
+      if (next < SIDEBAR_SNAP_COLLAPSE) {
+        setSidebarCollapsed(true);
+        return;
+      }
+      setSidebarCollapsed(false);
+      setSidebarWidth(clampSidebarWidth(next));
+    },
+    [sidebarCollapsed, sidebarWidth],
+  );
 
   return (
     <AppShell
       header={{ height: 54 }}
+      transitionDuration={isResizingSidebar ? 0 : 180}
       navbar={{
-        width: 256,
+        width: isMobile ? SIDEBAR_DEFAULT_WIDTH : effectiveSidebarWidth,
         breakpoint: 'sm',
         collapsed: { mobile: !navOpened },
       }}
@@ -835,6 +1005,8 @@ export function App() {
         <DashboardHeader
           navOpened={navOpened}
           onToggleNav={toggleNav}
+          sidebarCollapsed={effectiveSidebarCollapsed}
+          onToggleSidebarCollapsed={() => setSidebarCollapsed((prev) => !prev)}
           sectionTitle={sectionTitle}
           sectionColor={activeFolderObj?.color}
           sectionCount={visibleAccounts.length}
@@ -868,6 +1040,13 @@ export function App() {
           onDeleteFolder={(folder) => setDeletingFolder(folder)}
           onOpenBookmarkletModal={() => setIsBookmarkletModalOpen(true)}
           onOpenMetaSettings={() => setIsMetaSettingsOpen(true)}
+          collapsed={effectiveSidebarCollapsed}
+          width={effectiveSidebarWidth}
+          isResizing={isResizingSidebar}
+          onStartResize={handleStartSidebarResize}
+          onResetWidth={handleResetSidebarWidth}
+          onStepResize={handleStepSidebarResize}
+          onToggleCollapsed={() => setSidebarCollapsed((prev) => !prev)}
         />
       </AppShell.Navbar>
 
