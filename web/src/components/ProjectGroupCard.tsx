@@ -30,6 +30,7 @@ import { useId, useState } from 'react';
 
 import type { Account, Folder } from '../types';
 import {
+  formatCompactNumber,
   formatDateTime,
   formatNumber,
   formatSignedDelta,
@@ -105,7 +106,7 @@ export function ProjectGroupCard({
             </span>
 
             <div style={{ minWidth: 0, flex: 1 }}>
-              <Group gap={8} wrap="wrap">
+              <Group gap={8} wrap="wrap" align="baseline">
                 <h3 style={{ margin: 0, fontSize: '0.98rem', lineHeight: 1.3 }}>
                   <button
                     type="button"
@@ -117,35 +118,39 @@ export function ProjectGroupCard({
                     {group.projectName}
                   </button>
                 </h3>
-                <span className="obsidian-project-tag">
-                  Спільний проєкт · {group.members.length} платф.
-                </span>
-              </Group>
-
-              <Group gap={6} mt={5} wrap="wrap">
-                {group.members.map(({ account }) => {
-                  const hex = PLATFORM_HEX[account.platform];
-                  return (
-                    <span
-                      key={account.id}
-                      className="obsidian-mini-platform-pill"
-                      style={{
-                        backgroundColor: `${hex}1a`,
-                        borderColor: `${hex}38`,
-                        color: hex,
-                      }}
-                    >
-                      {PLATFORM_SHORT_CODES[account.platform]}
-                    </span>
-                  );
-                })}
-
                 {group.hasAnySnapshot && (
-                  <Text size="xs" c="dimmed" className="tabular-nums" ml={2}>
-                    {formatNumber(group.videoCount)} відео сумарно · ~
+                  <Text size="xs" c="dimmed" className="tabular-nums">
+                    {formatNumber(group.videoCount)} відео · ~
                     {formatNumber(group.averageViews)} / відео
                   </Text>
                 )}
+              </Group>
+
+              <Group gap={6} mt={6} wrap="wrap">
+                {group.members.map(({ account, latestSnapshot }) => {
+                  const hex = PLATFORM_HEX[account.platform];
+                  return (
+                    <button
+                      key={account.id}
+                      type="button"
+                      className="obsidian-platform-action-chip tabular-nums"
+                      aria-label={`Відкрити відео ${PLATFORM_LABELS[account.platform]} (${account.name})`}
+                      onClick={() => onOpenDetails(account)}
+                    >
+                      <span
+                        className="color-dot"
+                        style={{ backgroundColor: hex }}
+                        aria-hidden="true"
+                      />
+                      <span>{PLATFORM_LABELS[account.platform]}</span>
+                      {latestSnapshot && (
+                        <span style={{ color: 'var(--obsidian-fg)', fontWeight: 600 }}>
+                          {formatCompactNumber(latestSnapshot.totalViews)}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </Group>
             </div>
           </Group>

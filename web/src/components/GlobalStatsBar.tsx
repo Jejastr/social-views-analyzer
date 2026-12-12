@@ -1,5 +1,5 @@
 import { Button, Group, SegmentedControl, Text, Tooltip } from '@mantine/core';
-import { Check, Copy, Download, LayoutGrid, List } from 'lucide-react';
+import { Check, Copy, Download, Layers, LayoutGrid, List } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { AccountOverview, Folder, Platform } from '../types';
@@ -30,6 +30,8 @@ export interface GlobalStatsBarProps {
   accountCount: number;
   viewMode: ViewMode;
   onChangeViewMode: (mode: ViewMode) => void;
+  canMergeProjects: boolean;
+  onOpenMergeModal: () => void;
 }
 
 interface PlatformShareItem {
@@ -57,6 +59,8 @@ export function GlobalStatsBar({
   accountCount,
   viewMode,
   onChangeViewMode,
+  canMergeProjects,
+  onOpenMergeModal,
 }: GlobalStatsBarProps) {
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [liveMessage, setLiveMessage] = useState('');
@@ -215,6 +219,7 @@ export function GlobalStatsBar({
                   />
                   <Text size="xs" c="dimmed" className="tabular-nums">
                     {item.label} {item.percent}%
+                    {item.views > 0 ? ` (${formatNumber(item.views)})` : ''}
                   </Text>
                 </Group>
               ))}
@@ -268,7 +273,22 @@ export function GlobalStatsBar({
             </Text>
           </div>
 
-          <Group gap={6} wrap="nowrap">
+          <Group gap={6} wrap="wrap" justify="flex-end">
+            {canMergeProjects && (
+              <Tooltip label="Об’єднати сторінки у спільний проєкт">
+                <Button
+                  type="button"
+                  variant="subtle"
+                  color="gray"
+                  size="compact-xs"
+                  leftSection={<Layers size={13} aria-hidden="true" />}
+                  onClick={onOpenMergeModal}
+                >
+                  Проєкти
+                </Button>
+              </Tooltip>
+            )}
+
             <span>
               <Tooltip label="Скопіювати текстовий звіт у буфер обміну">
                 <Button

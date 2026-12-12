@@ -14,10 +14,8 @@ import {
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
-  Bookmark,
   CheckCircle2,
   Download,
-  Layers,
   Link2,
 } from 'lucide-react';
 import {
@@ -132,6 +130,8 @@ export function App() {
   const [quickProjectName, setQuickProjectName] = useState('');
   const [quickFolderValue, setQuickFolderValue] = useState<string>('');
   const [isQuickAdding, setIsQuickAdding] = useState(false);
+  const [isAddBarOpen, setIsAddBarOpen] = useState(false);
+  const quickUrlInputRef = useRef<HTMLInputElement | null>(null);
 
   const [isAccountFormOpen, setIsAccountFormOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
@@ -176,6 +176,12 @@ export function App() {
       .then((res) => setYtDlpInstalled(res.installed))
       .catch(() => setYtDlpInstalled(null));
   }, [loadDashboard]);
+
+  useEffect(() => {
+    if (isAddBarOpen) {
+      quickUrlInputRef.current?.focus();
+    }
+  }, [isAddBarOpen]);
 
   // Listen for `#sva-import=<base64url>` from the 1-click Reels bookmarklet
   useEffect(() => {
@@ -562,6 +568,7 @@ export function App() {
         setQuickUrl('');
         setQuickName('');
         setQuickProjectName('');
+        setIsAddBarOpen(false);
         await handleAutoScan(existing.account);
         return;
       }
@@ -581,6 +588,7 @@ export function App() {
         setQuickUrl('');
         setQuickName('');
         setQuickProjectName('');
+        setIsAddBarOpen(false);
         await loadDashboard();
         await handleAutoScan(created);
       } catch (error) {
@@ -806,14 +814,8 @@ export function App() {
         : activeFolderObj?.name ?? 'Папка';
 
   const hasTypedUrl = quickUrl.trim().length > 0;
-  const hasIgOrFbAccounts = useMemo(
-    () =>
-      visibleAccounts.some(
-        (a) =>
-          a.account.platform === 'instagram' || a.account.platform === 'facebook',
-      ),
-    [visibleAccounts],
-  );
+  const showAddBar =
+    isAddBarOpen || (!isInitialLoading && summary.totalAccounts === 0);
 
   return (
     <AppShell
@@ -836,6 +838,8 @@ export function App() {
           sectionTitle={sectionTitle}
           sectionColor={activeFolderObj?.color}
           sectionCount={visibleAccounts.length}
+          isAddBarOpen={showAddBar}
+          onToggleAddBar={() => setIsAddBarOpen((prev) => !prev)}
           onRefreshScope={() => void handleRecalculateScope()}
           isBusy={scanningIds.size > 0 || isInstallingYtDlp}
           hasAccountsInScope={visibleAccounts.length > 0}
@@ -869,17 +873,19 @@ export function App() {
 
       <AppShell.Main>
         <Stack gap={14} maw={1080} mx="auto">
-          {/* Wide Obsidian Arc Capsule URL Bar (Progressive Disclosure) */}
-          <div className="obsidian-capsule">
-            <form onSubmit={(e) => void handleQuickSubmit(e)}>
-              <Group gap="xs" wrap="nowrap">
-                <Link2
-                  size={16}
-                  style={{ color: 'var(--obsidian-muted)', flexShrink: 0 }}
-                  aria-hidden="true"
-                />
-                <input
-                  className="obsidian-url-input"
+          {/* Collapsible Obsidian Arc Capsule URL Bar (Progressive Disclosure) */}
+          <Collapse expanded={showAddBar}>
+            <div className="obsidian-capsule">
+              <form onSubmit={(e) => void handleQuickSubmit(e)}>
+                <Group gap="xs" wrap="nowrap">
+                  <Link2
+                    size={16}
+                    style={{ color: 'var(--obsidian-muted)', flexShrink: 0 }}
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={quickUrlInputRef}
+                    className="obsidian-url-input"
                   name="quickUrl"
                   type="url"
                   required
@@ -956,7 +962,8 @@ export function App() {
                 </Group>
               </Collapse>
             </form>
-          </div>
+            </div>
+          </Collapse>
 
           {ytDlpInstalled === false && (
             <Alert
@@ -994,6 +1001,8 @@ export function App() {
               accountCount={scopedMetrics.accountCount}
               viewMode={viewMode}
               onChangeViewMode={setViewMode}
+              canMergeProjects={summary.totalAccounts >= 2}
+              onOpenMergeModal={() => setIsMergeModalOpen(true)}
             />
           )}
 
@@ -1050,40 +1059,6 @@ export function App() {
             </div>
           ) : (
             <>
-              <Group justify="space-between" align="center" px={4} gap="xs" wrap="wrap">
-                <Text size="xs" c="dimmed">
-                  Натисніть на будь-яку картку (або розгорніть спільний проєкт), щоб
-                  переглянути всі відео та графік росту
-                </Text>
-
-                <Group gap={6} wrap="wrap">
-                  {hasIgOrFbAccounts && (
-                    <Button
-                      type="button"
-                      size="compact-xs"
-                      variant="subtle"
-                      color="gray"
-                      leftSection={<Bookmark size={13} />}
-                      onClick={() => setIsBookmarkletModalOpen(true)}
-                    >
-                      Закладка Reels (IG/FB)
-                    </Button>
-                  )}
-
-                  {summary.totalAccounts >= 2 && (
-                    <Button
-                      type="button"
-                      size="compact-xs"
-                      variant="default"
-                      leftSection={<Layers size={13} />}
-                      onClick={() => setIsMergeModalOpen(true)}
-                    >
-                      Об’єднати в проєкт
-                    </Button>
-                  )}
-                </Group>
-              </Group>
-
               {viewMode === 'table' ? (
                 <AccountsTableView
                   items={displayItems}
