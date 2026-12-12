@@ -1,25 +1,199 @@
+:root {
+  --native-sidebar-bg: #f8f9fa;
+  --native-canvas-bg: #ffffff;
+  --native-hover-bg: rgba(0, 0, 0, 0.035);
+  --native-row-active-bg: rgba(34, 139, 230, 0.08);
+}
+
+[data-mantine-color-scheme='dark'] {
+  --native-sidebar-bg: #141517;
+  --native-canvas-bg: #1a1b1e;
+  --native-hover-bg: rgba(255, 255, 255, 0.035);
+  --native-row-active-bg: rgba(51, 154, 240, 0.14);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mantine-color-scheme='light']) {
+    --native-sidebar-bg: #141517;
+    --native-canvas-bg: #1a1b1e;
+    --native-hover-bg: rgba(255, 255, 255, 0.035);
+    --native-row-active-bg: rgba(51, 154, 240, 0.14);
+  }
+}
+
+body {
+  background-color: var(--native-canvas-bg);
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-.truncate-link {
-  display: inline-flex;
+/* Native Sidebar */
+.native-sidebar {
+  background-color: var(--native-sidebar-bg);
+  block-size: 100%;
+}
+
+.sidebar-item {
+  display: flex;
   align-items: center;
-  gap: 4px;
-  max-inline-size: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--mantine-color-dimmed);
-  text-decoration: none;
+  gap: 10px;
+  inline-size: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: start;
+  transition: background-color 120ms ease;
+}
+
+.sidebar-item:hover {
+  background-color: var(--native-hover-bg);
+}
+
+.sidebar-item.is-active {
+  background-color: var(--native-row-active-bg);
+  color: var(--mantine-color-blue-text);
+  font-weight: 600;
+}
+
+.sidebar-folder-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.sidebar-folder-wrap .folder-more-btn {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.sidebar-folder-wrap:hover .folder-more-btn,
+.sidebar-folder-wrap:focus-within .folder-more-btn {
+  opacity: 1;
+}
+
+.color-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* Summary Strip */
+.summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.summary-cell {
+  padding: 14px 18px;
+}
+
+.summary-cell + .summary-cell {
+  border-inline-start: 1px solid var(--mantine-color-default-border);
+}
+
+@media (max-width: 48em) {
+  .summary-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .summary-cell:nth-child(3) {
+    border-inline-start: none;
+  }
+  .summary-cell:nth-child(n + 3) {
+    border-block-start: 1px solid var(--mantine-color-default-border);
+  }
+}
+
+/* Accessible Clickable Card & List Row (modern-web-guidance `card` stretched-trigger pattern) */
+.native-card {
+  position: relative;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  background-color: var(--mantine-color-body);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.native-card:has(.card-primary-trigger:hover) {
+  background-color: var(--native-hover-bg);
+}
+
+.native-card:has(.card-primary-trigger:focus-visible) {
+  outline: 2px solid var(--mantine-color-blue-filled);
+  outline-offset: 2px;
+}
+
+.native-list-row {
+  position: relative;
+  transition: background-color 120ms ease;
+}
+
+.native-list-row:has(.card-primary-trigger:hover) {
+  background-color: var(--native-hover-bg);
+}
+
+.native-list-row:has(.card-primary-trigger:focus-visible) {
+  outline: 2px solid var(--mantine-color-blue-filled);
+  outline-offset: -2px;
+}
+
+.card-primary-trigger {
+  all: unset;
+  cursor: pointer;
+  font-weight: 600;
+  color: inherit;
+  display: inline;
+}
+
+.card-primary-trigger:focus-visible {
+  outline: none;
+}
+
+.card-primary-trigger::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.native-card :is(a, button:not(.card-primary-trigger), input),
+.native-list-row :is(a, button:not(.card-primary-trigger), input) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Native <details> disclosure for secondary YouTube accounting note */
+.yt-info-details {
   font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  padding: 6px 10px;
 }
 
-.truncate-link:hover {
-  color: var(--mantine-color-anchor);
-  text-decoration: underline;
+.yt-info-details summary {
+  cursor: pointer;
+  font-weight: 500;
+  user-select: none;
 }
 
+.yt-info-details[open] summary {
+  margin-block-end: 6px;
+  color: var(--mantine-color-text);
+}
+
+/* Sortable table headers */
 .sortable-th-btn {
   all: unset;
   box-sizing: border-box;

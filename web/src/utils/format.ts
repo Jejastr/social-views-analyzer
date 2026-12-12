@@ -2,6 +2,11 @@ import type { Platform, SnapshotSource } from '../types';
 
 const numberFormatter = new Intl.NumberFormat('uk-UA');
 
+const compactNumberFormatter = new Intl.NumberFormat('uk-UA', {
+  notation: 'compact',
+  maximumFractionDigits: 1,
+});
+
 const dateTimeFormatter = new Intl.DateTimeFormat('uk-UA', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -9,6 +14,10 @@ const dateTimeFormatter = new Intl.DateTimeFormat('uk-UA', {
 
 export function formatNumber(value: number): string {
   return numberFormatter.format(Math.round(value));
+}
+
+export function formatCompactNumber(value: number): string {
+  return compactNumberFormatter.format(Math.round(value));
 }
 
 export function formatSignedDelta(delta: number): string {

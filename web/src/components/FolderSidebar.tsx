@@ -1,18 +1,14 @@
 import {
   ActionIcon,
-  Badge,
   Button,
-  Divider,
   Group,
   Menu,
-  NavLink,
   ScrollArea,
   Stack,
   Text,
-  ThemeIcon,
+  Tooltip,
 } from '@mantine/core';
 import {
-  Folder as FolderIcon,
   FolderPlus,
   Inbox,
   Layers,
@@ -22,7 +18,7 @@ import {
 } from 'lucide-react';
 
 import type { Folder, FolderSummary } from '../types';
-import { formatNumber } from '../utils/format';
+import { formatCompactNumber } from '../utils/format';
 
 export type ActiveFolderFilter =
   | { kind: 'all' }
@@ -51,56 +47,57 @@ export function FolderSidebar({
   onDeleteFolder,
 }: FolderSidebarProps) {
   return (
-    <Stack h="100%" gap={0} justify="space-between">
-      <ScrollArea flex={1} p="sm">
-        <Stack gap={4}>
-          <NavLink
-            active={activeFilter.kind === 'all'}
+    <Stack className="native-sidebar" gap={0} justify="space-between">
+      <ScrollArea flex={1} p="xs">
+        <Stack gap={2}>
+          <button
+            type="button"
+            className={`sidebar-item ${activeFilter.kind === 'all' ? 'is-active' : ''}`}
             onClick={() => onSelectFilter({ kind: 'all' })}
-            label="Усі сторінки"
-            leftSection={<Layers size={17} />}
-            rightSection={
-              <Badge size="sm" variant="light" color="gray" circle={false}>
-                {totalAccountsCount}
-              </Badge>
-            }
-            styles={{ root: { borderRadius: 'var(--mantine-radius-md)' } }}
-          />
+          >
+            <Layers size={15} style={{ flexShrink: 0, opacity: 0.75 }} />
+            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              Усі сторінки
+            </span>
+            <Text component="span" size="xs" c="dimmed" className="tabular-nums">
+              {totalAccountsCount}
+            </Text>
+          </button>
 
-          <NavLink
-            active={activeFilter.kind === 'unassigned'}
+          <button
+            type="button"
+            className={`sidebar-item ${activeFilter.kind === 'unassigned' ? 'is-active' : ''}`}
             onClick={() => onSelectFilter({ kind: 'unassigned' })}
-            label="Без папки"
-            leftSection={<Inbox size={17} />}
-            rightSection={
-              <Badge size="sm" variant="light" color="gray">
-                {unassignedAccountsCount}
-              </Badge>
-            }
-            styles={{ root: { borderRadius: 'var(--mantine-radius-md)' } }}
-          />
+          >
+            <Inbox size={15} style={{ flexShrink: 0, opacity: 0.75 }} />
+            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              Без папки
+            </span>
+            <Text component="span" size="xs" c="dimmed" className="tabular-nums">
+              {unassignedAccountsCount}
+            </Text>
+          </button>
 
-          <Divider my="sm" />
-
-          <Group justify="space-between" px="xs" mb={4}>
-            <Text size="xs" fw={700} tt="uppercase" c="dimmed">
+          <Group justify="space-between" px={10} mt="md" mb={4}>
+            <Text size="xs" fw={600} c="dimmed">
               Папки та ГЕО
             </Text>
-            <ActionIcon
-              variant="subtle"
-              size="sm"
-              onClick={onCreateFolder}
-              title="Створити нову папку або ГЕО"
-              aria-label="Створити нову папку"
-            >
-              <FolderPlus size={15} />
-            </ActionIcon>
+            <Tooltip label="Нова папка або ГЕО">
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                size="xs"
+                onClick={onCreateFolder}
+                aria-label="Створити нову папку"
+              >
+                <FolderPlus size={14} />
+              </ActionIcon>
+            </Tooltip>
           </Group>
 
           {folders.length === 0 ? (
-            <Text size="xs" c="dimmed" px="xs" py="xs">
-              Створіть папки (наприклад: Україна, США, Польща), щоб групувати сторінки та
-              бачити окрему суму переглядів по кожному напрямку.
+            <Text size="xs" c="dimmed" px={10} py={6} lh={1.45}>
+              Групуйте канали за країнами чи проєктами (наприклад: Україна, США, Польща).
             </Text>
           ) : (
             folders.map(({ folder, accountCount, totalViews }) => {
@@ -108,79 +105,72 @@ export function FolderSidebar({
                 activeFilter.kind === 'folder' && activeFilter.folderId === folder.id;
 
               return (
-                <Group
-                  key={folder.id}
-                  gap={4}
-                  wrap="nowrap"
-                  style={{ position: 'relative' }}
-                >
-                  <NavLink
-                    active={isSelected}
+                <div key={folder.id} className="sidebar-folder-wrap">
+                  <button
+                    type="button"
+                    className={`sidebar-item ${isSelected ? 'is-active' : ''}`}
+                    style={{ paddingInlineEnd: 30 }}
                     onClick={() =>
                       onSelectFilter({ kind: 'folder', folderId: folder.id })
                     }
-                    label={
-                      <Text size="sm" fw={isSelected ? 600 : 500} truncate>
-                        {folder.name}
-                      </Text>
-                    }
-                    description={
-                      totalViews > 0
-                        ? `${formatNumber(totalViews)} переглядів`
-                        : '0 переглядів'
-                    }
-                    leftSection={
-                      <ThemeIcon
-                        size={26}
-                        radius="sm"
-                        variant="light"
-                        color={folder.color}
-                      >
-                        <FolderIcon size={15} />
-                      </ThemeIcon>
-                    }
-                    rightSection={
-                      <Badge size="xs" variant="light" color={folder.color}>
-                        {accountCount}
-                      </Badge>
-                    }
-                    styles={{
-                      root: {
-                        borderRadius: 'var(--mantine-radius-md)',
+                  >
+                    <span
+                      className="color-dot"
+                      style={{
+                        backgroundColor: `var(--mantine-color-${folder.color}-6)`,
+                      }}
+                    />
+                    <span
+                      style={{
                         flex: 1,
-                        minWidth: 0,
-                      },
-                    }}
-                  />
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {folder.name}
+                    </span>
+                    <Text
+                      component="span"
+                      size="xs"
+                      c="dimmed"
+                      className="tabular-nums"
+                      title={`${String(accountCount)} стор.`}
+                    >
+                      {totalViews > 0 ? formatCompactNumber(totalViews) : accountCount}
+                    </Text>
+                  </button>
 
-                  <Menu position="bottom-end" withinPortal shadow="md" width={190}>
+                  <Menu position="bottom-end" withinPortal shadow="md" width={180}>
                     <Menu.Target>
                       <ActionIcon
+                        className="folder-more-btn"
                         variant="subtle"
                         color="gray"
-                        size="sm"
-                        aria-label={`Дії з папкою ${folder.name}`}
+                        size="xs"
+                        style={{ position: 'absolute', insetInlineEnd: 6 }}
+                        aria-label={`Меню папки ${folder.name}`}
                       >
-                        <MoreHorizontal size={15} />
+                        <MoreHorizontal size={14} />
                       </ActionIcon>
                     </Menu.Target>
                     <Menu.Dropdown>
                       <Menu.Item
-                        leftSection={<Pencil size={14} />}
+                        leftSection={<Pencil size={13} />}
                         onClick={() => onEditFolder(folder)}
                       >
                         Перейменувати
                       </Menu.Item>
                       <Menu.Item
                         color="red"
-                        leftSection={<Trash2 size={14} />}
+                        leftSection={<Trash2 size={13} />}
                         onClick={() => onDeleteFolder(folder)}
                       >
                         Видалити папку
                       </Menu.Item>
                     </Menu.Dropdown>
                   </Menu>
-                </Group>
+                </div>
               );
             })
           )}
@@ -189,18 +179,20 @@ export function FolderSidebar({
 
       <div
         style={{
-          padding: 'var(--mantine-spacing-sm)',
+          padding: '10px',
           borderTop: '1px solid var(--mantine-color-default-border)',
         }}
       >
         <Button
-          variant="light"
+          variant="subtle"
+          color="gray"
+          justify="flex-start"
           fullWidth
           size="xs"
-          leftSection={<FolderPlus size={15} />}
+          leftSection={<FolderPlus size={14} />}
           onClick={onCreateFolder}
         >
-          Створити папку / ГЕО
+          Нова папка / ГЕО
         </Button>
       </div>
     </Stack>

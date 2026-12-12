@@ -1,8 +1,8 @@
 import {
   Alert,
   AppShell,
-  Badge,
   Button,
+  Collapse,
   Group,
   Loader,
   Modal,
@@ -12,17 +12,12 @@ import {
   Stack,
   Text,
   TextInput,
-  Title,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import {
-  Calculator,
   CheckCircle2,
   Download,
-  Folder as FolderIcon,
-  FolderPlus,
   Link2,
-  Plus,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
@@ -72,7 +67,8 @@ const EMPTY_SUMMARY: DashboardSummary = {
 
 export function App() {
   const [navOpened, { toggle: toggleNav, close: closeNav }] = useDisclosure();
-  const [viewMode, setViewMode] = useState<ViewMode>('cards');
+  // Native List View ('table') is the calm default view per Stage 5 UX plan
+  const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [activeFilter, setActiveFilter] = useState<ActiveFolderFilter>({
     kind: 'all',
   });
@@ -81,6 +77,7 @@ export function App() {
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [scanningIds, setScanningIds] = useState<ReadonlySet<number>>(new Set());
+  const [drawerRefreshTrigger, setDrawerRefreshTrigger] = useState(0);
   const [cardNotices, setCardNotices] = useState<
     Readonly<Record<number, CardFallbackNotice>>
   >({});
@@ -125,7 +122,6 @@ export function App() {
       .catch(() => setYtDlpInstalled(null));
   }, [loadDashboard]);
 
-  // Keep quick-add folder selector synced with currently selected folder in sidebar
   useEffect(() => {
     if (activeFilter.kind === 'folder') {
       setQuickFolderValue(String(activeFilter.folderId));
@@ -151,7 +147,6 @@ export function App() {
     return foldersList.find((f) => f.id === activeFilter.folderId) ?? null;
   }, [activeFilter, foldersList]);
 
-  // If currently selected folder was deleted, reset to 'all'
   useEffect(() => {
     if (activeFilter.kind === 'folder' && !isInitialLoading && activeFolderObj === null) {
       setActiveFilter({ kind: 'all' });
@@ -180,21 +175,14 @@ export function App() {
       }
     }
     const averageViews = videoCount === 0 ? 0 : Math.round(totalViews / videoCount);
-    const scopeLabel =
-      activeFilter.kind === 'all'
-        ? 'у всіх папках разом'
-        : activeFilter.kind === 'unassigned'
-          ? 'серед сторінок без папки'
-          : `у папці «${activeFolderObj?.name ?? ''}»`;
 
     return {
       totalViews,
       videoCount,
       averageViews,
       accountCount: visibleAccounts.length,
-      scopeLabel,
     };
-  }, [visibleAccounts, activeFilter, activeFolderObj]);
+  }, [visibleAccounts]);
 
   const handleAutoScan = useCallback(
     async (account: Account) => {
@@ -212,9 +200,10 @@ export function App() {
       try {
         const result = await scanAccountAuto(account.id);
         setStatusMessage(
-          `Сторінка «${account.name}»: пораховано ${formatNumber(result.snapshot.totalViews)} переглядів (${formatNumber(result.snapshot.videoCount)} відео).`,
+          `«${account.name}»: ${formatNumber(result.snapshot.totalViews)} переглядів (${formatNumber(result.snapshot.videoCount)} відео).`,
         );
         await loadDashboard();
+        setDrawerRefreshTrigger((n) => n + 1);
       } catch (error) {
         if (error instanceof ApiRequestError) {
           if (error.code === 'TOOL_MISSING') {
@@ -256,7 +245,6 @@ export function App() {
     if (visibleAccounts.length === 0) {
       return;
     }
-    setStatusMessage('Оновлюємо перегляди для вибраних сторінок...');
     for (const item of visibleAccounts) {
       await handleAutoScan(item.account);
     }
@@ -395,6 +383,9 @@ export function App() {
     try {
       await deleteAccount(target.id);
       setStatusMessage(`Сторінку «${target.name}» видалено зі списку.`);
+      if (detailsAccount?.id === target.id) {
+        setDetailsAccount(null);
+      }
       setDeletingAccount(null);
       await loadDashboard();
     } catch (error) {
@@ -402,7 +393,7 @@ export function App() {
         error instanceof Error ? error.message : 'Не вдалося видалити сторінку.',
       );
     }
-  }, [deletingAccount, loadDashboard]);
+  }, [deletingAccount, detailsAccount, loadDashboard]);
 
   const handleSaveFolder = useCallback(
     async (data: { name: string; color: FolderColor }) => {
@@ -412,7 +403,6 @@ export function App() {
       } else {
         const created = await createFolder(data);
         setActiveFilter({ kind: 'folder', folderId: created.id });
-        setStatusMessage(`Створено папку «${created.name}».`);
       }
       await loadDashboard();
     },
@@ -428,7 +418,7 @@ export function App() {
       await deleteFolder(target.id);
       setDeletingFolder(null);
       setStatusMessage(
-        `Папку «${target.name}» видалено (усі її сторінки збережено в розділі «Без папки»).`,
+        `Папку «${target.name}» видалено (сторінки збережено в «Без папки»).`,
       );
       await loadDashboard();
     } catch (error) {
@@ -453,6 +443,7 @@ export function App() {
         `Пораховано ${formatNumber(result.snapshot.totalViews)} переглядів (${formatNumber(result.snapshot.videoCount)} відео).`,
       );
       await loadDashboard();
+      setDrawerRefreshTrigger((n) => n + 1);
     },
     [loadDashboard],
   );
@@ -465,18 +456,20 @@ export function App() {
     [foldersList],
   );
 
-  const viewTitle =
+  const sectionTitle =
     activeFilter.kind === 'all'
       ? 'Усі сторінки'
       : activeFilter.kind === 'unassigned'
-        ? 'Сторінки без папки'
+        ? 'Без папки'
         : activeFolderObj?.name ?? 'Папка';
+
+  const hasTypedUrl = quickUrl.trim().length > 0;
 
   return (
     <AppShell
-      header={{ height: 60 }}
+      header={{ height: 56 }}
       navbar={{
-        width: 270,
+        width: 248,
         breakpoint: 'sm',
         collapsed: { mobile: !navOpened },
       }}
@@ -486,12 +479,11 @@ export function App() {
         <DashboardHeader
           navOpened={navOpened}
           onToggleNav={toggleNav}
+          sectionTitle={sectionTitle}
+          sectionColor={activeFolderObj?.color}
+          sectionCount={visibleAccounts.length}
           viewMode={viewMode}
           onChangeViewMode={setViewMode}
-          onAddAccount={() => {
-            setEditingAccount(null);
-            setIsAccountFormOpen(true);
-          }}
           onRefreshScope={() => void handleRecalculateScope()}
           isBusy={scanningIds.size > 0 || isInstallingYtDlp}
           hasAccountsInScope={visibleAccounts.length > 0}
@@ -521,56 +513,75 @@ export function App() {
       </AppShell.Navbar>
 
       <AppShell.Main>
-        <Stack gap="lg" maw={1280} mx="auto">
-          <Group justify="space-between" align="center">
-            <Group gap="xs">
-              {activeFolderObj && (
-                <FolderIcon
-                  size={22}
-                  color={`var(--mantine-color-${activeFolderObj.color}-6)`}
+        <Stack gap="md" maw={1160} mx="auto">
+          {/* Single Primary Action: Paste Link -> Calculate (Progressive Disclosure) */}
+          <Paper withBorder p="sm" radius="md">
+            <form onSubmit={(e) => void handleQuickSubmit(e)}>
+              <Group gap="xs" wrap="nowrap">
+                <TextInput
+                  flex={1}
+                  name="quickUrl"
+                  type="url"
+                  required
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  aria-label="Посилання на сторінку в соцмережі"
+                  leftSection={<Link2 size={15} />}
+                  placeholder="Вставте посилання на YouTube, TikTok, Instagram або Facebook..."
+                  value={quickUrl}
+                  onChange={(e) => setQuickUrl(e.currentTarget.value)}
                 />
-              )}
-              <Title order={3}>{viewTitle}</Title>
-              <Badge variant="light" color={activeFolderObj?.color ?? 'gray'}>
-                {visibleAccounts.length}
-              </Badge>
-            </Group>
 
-            {foldersList.length === 0 && (
-              <Button
-                variant="subtle"
-                size="xs"
-                leftSection={<FolderPlus size={14} />}
-                onClick={() => {
-                  setEditingFolder(null);
-                  setIsFolderModalOpen(true);
-                }}
-              >
-                Створити папку для ГЕО
-              </Button>
-            )}
-          </Group>
+                <Button
+                  type="submit"
+                  loading={isQuickAdding}
+                  disabled={isInstallingYtDlp}
+                >
+                  Порахувати
+                </Button>
+              </Group>
 
-          <GlobalStatsBar
-            totalViews={scopedMetrics.totalViews}
-            videoCount={scopedMetrics.videoCount}
-            averageViews={scopedMetrics.averageViews}
-            accountCount={scopedMetrics.accountCount}
-            scopeLabel={scopedMetrics.scopeLabel}
-          />
+              <Collapse expanded={hasTypedUrl}>
+                <Group gap="sm" mt="xs" wrap="wrap">
+                  <TextInput
+                    flex={1}
+                    miw={180}
+                    size="xs"
+                    name="quickName"
+                    label="Назва для себе (необов’язково)"
+                    placeholder="Якщо залишити порожнім — візьмемо з посилання"
+                    value={quickName}
+                    onChange={(e) => setQuickName(e.currentTarget.value)}
+                  />
+
+                  {foldersList.length > 0 && (
+                    <Select
+                      w={200}
+                      size="xs"
+                      name="quickFolder"
+                      label="Папка / ГЕО"
+                      data={quickFolderSelectData}
+                      value={quickFolderValue}
+                      onChange={(val) => setQuickFolderValue(val ?? '')}
+                    />
+                  )}
+                </Group>
+              </Collapse>
+            </form>
+          </Paper>
 
           {ytDlpInstalled === false && (
             <Alert
               color="orange"
               variant="light"
               title="Увімкніть автоматичний підрахунок за посиланням"
-              icon={<Download size={18} />}
+              icon={<Download size={17} />}
             >
               <Group justify="space-between" align="center" wrap="wrap" gap="sm">
                 <Text size="sm">
-                  Щоб програма сама відкривала посилання й рахувала перегляди без ручної
-                  роботи, натисніть кнопку праворуч. Це безкоштовно і займає кілька
-                  секунд.
+                  Натисніть кнопку праворуч, щоб за кілька секунд завантажити безкоштовний
+                  модуль автоматичного збору переглядів.
                 </Text>
                 <Button
                   size="xs"
@@ -584,145 +595,102 @@ export function App() {
             </Alert>
           )}
 
-          <Paper withBorder p="md" radius="md">
-            <form onSubmit={(e) => void handleQuickSubmit(e)}>
-              <Group align="flex-end" gap="sm" wrap="wrap">
-                <TextInput
-                  flex={2}
-                  miw={240}
-                  name="quickUrl"
-                  type="url"
-                  required
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  leftSection={<Link2 size={15} />}
-                  label="Швидке додавання за посиланням"
-                  placeholder="https://www.youtube.com/@ваш_канал або https://www.tiktok.com/@нік"
-                  value={quickUrl}
-                  onChange={(e) => setQuickUrl(e.currentTarget.value)}
-                />
-
-                <TextInput
-                  flex={1}
-                  miw={170}
-                  name="quickName"
-                  label="Назва для себе (необов’язково)"
-                  placeholder="Наприклад: Канал США"
-                  value={quickName}
-                  onChange={(e) => setQuickName(e.currentTarget.value)}
-                />
-
-                {foldersList.length > 0 && (
-                  <Select
-                    w={180}
-                    name="quickFolder"
-                    label="Папка / ГЕО"
-                    data={quickFolderSelectData}
-                    value={quickFolderValue}
-                    onChange={(val) => setQuickFolderValue(val ?? '')}
-                  />
-                )}
-
-                <Button
-                  type="submit"
-                  leftSection={<Calculator size={16} />}
-                  loading={isQuickAdding}
-                  disabled={isInstallingYtDlp}
-                >
-                  Порахувати перегляди
-                </Button>
-              </Group>
-            </form>
-          </Paper>
+          {visibleAccounts.length > 0 && (
+            <GlobalStatsBar
+              totalViews={scopedMetrics.totalViews}
+              videoCount={scopedMetrics.videoCount}
+              averageViews={scopedMetrics.averageViews}
+              accountCount={scopedMetrics.accountCount}
+            />
+          )}
 
           {statusMessage && (
             <Alert
-              color="blue"
+              color="gray"
               variant="light"
+              p="xs"
               withCloseButton
               closeButtonLabel="Закрити повідомлення"
               onClose={() => setStatusMessage(null)}
-              icon={<CheckCircle2 size={17} />}
+              icon={<CheckCircle2 size={15} />}
             >
-              {statusMessage}
+              <Text size="xs">{statusMessage}</Text>
             </Alert>
           )}
 
           {isInitialLoading ? (
-            <Paper withBorder p="xl" radius="md" ta="center">
-              <Group justify="center" gap="sm">
-                <Loader size="sm" />
-                <Text size="sm" c="dimmed">
-                  Завантажуємо ваші сторінки...
-                </Text>
-              </Group>
-            </Paper>
+            <Group justify="center" py="xl" gap="xs">
+              <Loader size="xs" />
+              <Text size="sm" c="dimmed">
+                Завантажуємо...
+              </Text>
+            </Group>
           ) : visibleAccounts.length === 0 ? (
-            <Paper withBorder p={40} radius="md" ta="center">
-              <Stack align="center" gap="xs" maw={480} mx="auto">
-                <Text fw={700} size="lg">
+            <Paper withBorder p={36} radius="md" ta="center">
+              <Stack align="center" gap={6} maw={440} mx="auto">
+                <Text fw={600} size="md">
                   {activeFilter.kind === 'folder'
-                    ? `У папці «${activeFolderObj?.name ?? ''}» ще немає сторінок`
-                    : 'Додайте першу сторінку для підрахунку переглядів'}
+                    ? `Папка «${activeFolderObj?.name ?? ''}» порожня`
+                    : 'Ще немає доданих сторінок'}
                 </Text>
                 <Text size="sm" c="dimmed">
-                  Вставте посилання на свій профіль у поле вище та натисніть «Порахувати
-                  перегляди» — програма сама збере всі короткі відео і порахує точну суму.
+                  Вставте посилання на канал або профіль у поле вище та натисніть
+                  «Порахувати» — усі короткі відео та сума їхніх переглядів з’являться тут.
                 </Text>
-                <Group mt="xs">
-                  <Button
-                    variant="light"
-                    leftSection={<Plus size={15} />}
-                    onClick={() => {
-                      setEditingAccount(null);
-                      setIsAccountFormOpen(true);
-                    }}
-                  >
-                    Додати сторінку через форму
-                  </Button>
-                </Group>
               </Stack>
             </Paper>
-          ) : viewMode === 'table' ? (
-            <AccountsTableView
-              accounts={visibleAccounts}
-              folders={foldersList}
-              scanningIds={scanningIds}
-              onAutoScan={(acc) => void handleAutoScan(acc)}
-              onOpenDetails={(acc) => setDetailsAccount(acc)}
-              onMoveToFolder={(acc, fid) => void handleMoveToFolder(acc, fid)}
-              onOpenFallback={(acc) => setFallbackAccount(acc)}
-              onEdit={(acc) => {
-                setEditingAccount(acc);
-                setIsAccountFormOpen(true);
-              }}
-              onDelete={(acc) => setDeletingAccount(acc)}
-            />
           ) : (
-            <SimpleGrid cols={{ base: 1, md: 2, xl: 3 }} spacing="md">
-              {visibleAccounts.map((overview) => (
-                <AccountCard
-                  key={overview.account.id}
-                  overview={overview}
+            <>
+              <Text size="xs" c="dimmed" px={2}>
+                Натисніть на будь-яку сторінку, щоб переглянути список усіх її відео та
+                історію підрахунків
+              </Text>
+
+              {viewMode === 'table' ? (
+                <AccountsTableView
+                  accounts={visibleAccounts}
                   folders={foldersList}
-                  showFolderBadge={activeFilter.kind === 'all'}
-                  isScanning={scanningIds.has(overview.account.id)}
+                  showFolderColumn={activeFilter.kind === 'all' && foldersList.length > 0}
+                  scanningIds={scanningIds}
                   isInstallingYtDlp={isInstallingYtDlp}
-                  notice={cardNotices[overview.account.id]}
+                  notices={cardNotices}
                   onAutoScan={(acc) => void handleAutoScan(acc)}
                   onInstallYtDlpAndScan={(acc) => void handleInstallYtDlp(acc)}
+                  onOpenDetails={(acc) => setDetailsAccount(acc)}
                   onMoveToFolder={(acc, fid) => void handleMoveToFolder(acc, fid)}
                   onOpenFallback={(acc) => setFallbackAccount(acc)}
-                  onOpenDetails={(acc) => setDetailsAccount(acc)}
                   onEdit={(acc) => {
                     setEditingAccount(acc);
                     setIsAccountFormOpen(true);
                   }}
                   onDelete={(acc) => setDeletingAccount(acc)}
                 />
-              ))}
-            </SimpleGrid>
+              ) : (
+                <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
+                  {visibleAccounts.map((overview) => (
+                    <AccountCard
+                      key={overview.account.id}
+                      overview={overview}
+                      folders={foldersList}
+                      showFolderBadge={activeFilter.kind === 'all'}
+                      isScanning={scanningIds.has(overview.account.id)}
+                      isInstallingYtDlp={isInstallingYtDlp}
+                      notice={cardNotices[overview.account.id]}
+                      onAutoScan={(acc) => void handleAutoScan(acc)}
+                      onInstallYtDlpAndScan={(acc) => void handleInstallYtDlp(acc)}
+                      onMoveToFolder={(acc, fid) => void handleMoveToFolder(acc, fid)}
+                      onOpenFallback={(acc) => setFallbackAccount(acc)}
+                      onOpenDetails={(acc) => setDetailsAccount(acc)}
+                      onEdit={(acc) => {
+                        setEditingAccount(acc);
+                        setIsAccountFormOpen(true);
+                      }}
+                      onDelete={(acc) => setDeletingAccount(acc)}
+                    />
+                  ))}
+                </SimpleGrid>
+              )}
+            </>
           )}
         </Stack>
       </AppShell.Main>
@@ -755,6 +723,9 @@ export function App() {
       <HistoryDialog
         isOpen={detailsAccount !== null}
         account={detailsAccount}
+        isScanning={detailsAccount !== null && scanningIds.has(detailsAccount.id)}
+        refreshTrigger={drawerRefreshTrigger}
+        onAutoScan={(acc) => void handleAutoScan(acc)}
         onClose={() => setDetailsAccount(null)}
       />
 
