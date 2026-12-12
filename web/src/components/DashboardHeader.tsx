@@ -5,7 +5,6 @@ import {
   Group,
   SegmentedControl,
   Text,
-  ThemeIcon,
   Tooltip,
   useComputedColorScheme,
   useMantineColorScheme,
@@ -13,21 +12,22 @@ import {
 import {
   BarChart3,
   LayoutGrid,
+  List,
   Moon,
-  Plus,
   RefreshCw,
   Sun,
-  TableProperties,
 } from 'lucide-react';
 
-export type ViewMode = 'cards' | 'table';
+export type ViewMode = 'table' | 'cards';
 
 export interface DashboardHeaderProps {
   navOpened: boolean;
   onToggleNav: () => void;
+  sectionTitle: string;
+  sectionColor?: string;
+  sectionCount: number;
   viewMode: ViewMode;
   onChangeViewMode: (mode: ViewMode) => void;
-  onAddAccount: () => void;
   onRefreshScope: () => void;
   isBusy: boolean;
   hasAccountsInScope: boolean;
@@ -36,9 +36,11 @@ export interface DashboardHeaderProps {
 export function DashboardHeader({
   navOpened,
   onToggleNav,
+  sectionTitle,
+  sectionColor,
+  sectionCount,
   viewMode,
   onChangeViewMode,
-  onAddAccount,
   onRefreshScope,
   isBusy,
   hasAccountsInScope,
@@ -54,25 +56,32 @@ export function DashboardHeader({
 
   return (
     <Group h="100%" px="md" justify="space-between" wrap="nowrap">
-      <Group gap="sm" wrap="nowrap">
+      <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
         <Burger
           opened={navOpened}
           onClick={onToggleNav}
           hiddenFrom="sm"
           size="sm"
-          aria-label="Відкрити меню папок"
+          aria-label="Відкрити панель папок"
         />
-        <ThemeIcon size={36} radius="md" variant="filled" color="blue">
-          <BarChart3 size={20} strokeWidth={2} />
-        </ThemeIcon>
-        <div>
-          <Text fw={700} size="md" lh={1.2}>
-            Підрахунок переглядів
-          </Text>
-          <Text size="xs" c="dimmed" visibleFrom="md">
-            TikTok • YouTube Shorts • Instagram Reels • Facebook Reels
-          </Text>
-        </div>
+        <BarChart3
+          size={18}
+          strokeWidth={2.2}
+          color="var(--mantine-color-blue-filled)"
+          style={{ flexShrink: 0 }}
+        />
+        {sectionColor && (
+          <span
+            className="color-dot"
+            style={{ backgroundColor: `var(--mantine-color-${sectionColor}-6)` }}
+          />
+        )}
+        <Text fw={600} size="sm" truncate>
+          {sectionTitle}
+        </Text>
+        <Text size="xs" c="dimmed" className="tabular-nums">
+          ({sectionCount})
+        </Text>
       </Group>
 
       <Group gap="xs" wrap="nowrap">
@@ -83,20 +92,20 @@ export function DashboardHeader({
           visibleFrom="xs"
           data={[
             {
-              value: 'cards',
+              value: 'table',
               label: (
-                <Group gap={6} wrap="nowrap">
-                  <LayoutGrid size={14} />
-                  <span>Картки</span>
+                <Group gap={5} wrap="nowrap">
+                  <List size={14} />
+                  <span>Список</span>
                 </Group>
               ),
             },
             {
-              value: 'table',
+              value: 'cards',
               label: (
-                <Group gap={6} wrap="nowrap">
-                  <TableProperties size={14} />
-                  <span>Таблиця</span>
+                <Group gap={5} wrap="nowrap">
+                  <LayoutGrid size={14} />
+                  <span>Картки</span>
                 </Group>
               ),
             },
@@ -105,35 +114,26 @@ export function DashboardHeader({
 
         {hasAccountsInScope && (
           <Button
-            variant="default"
+            variant="subtle"
+            color="gray"
             size="xs"
             leftSection={<RefreshCw size={14} />}
             onClick={onRefreshScope}
             loading={isBusy}
           >
-            Перерахувати
+            Оновити все
           </Button>
         )}
 
-        <Button
-          size="xs"
-          leftSection={<Plus size={15} />}
-          onClick={onAddAccount}
-          disabled={isBusy}
-        >
-          Додати сторінку
-        </Button>
-
         <Tooltip
           label={
-            computedColorScheme === 'dark'
-              ? 'Увімкнути світлу тему'
-              : 'Увімкнути темну тему'
+            computedColorScheme === 'dark' ? 'Світла тема' : 'Темна тема'
           }
         >
           <ActionIcon
-            variant="default"
-            size="lg"
+            variant="subtle"
+            color="gray"
+            size="md"
             onClick={handleToggleTheme}
             aria-label="Перемкнути тему оформлення"
           >

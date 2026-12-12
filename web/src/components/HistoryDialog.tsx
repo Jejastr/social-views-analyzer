@@ -1,5 +1,4 @@
 import {
-  Alert,
   Badge,
   Button,
   Drawer,
@@ -7,8 +6,8 @@ import {
   Loader,
   Paper,
   ScrollArea,
+  SegmentedControl,
   Select,
-  SimpleGrid,
   Stack,
   Table,
   Tabs,
@@ -21,9 +20,9 @@ import {
   ArrowUpDown,
   ExternalLink,
   History,
-  Info,
   ListVideo,
   Pin,
+  RefreshCw,
   Search,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -41,6 +40,9 @@ import {
 export interface HistoryDialogProps {
   isOpen: boolean;
   account: Account | null;
+  isScanning: boolean;
+  refreshTrigger: number;
+  onAutoScan: (account: Account) => void;
   onClose: () => void;
 }
 
@@ -52,7 +54,14 @@ const ukCollator = new Intl.Collator('uk-UA', {
   sensitivity: 'base',
 });
 
-export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) {
+export function HistoryDialog({
+  isOpen,
+  account,
+  isScanning,
+  refreshTrigger,
+  onAutoScan,
+  onClose,
+}: HistoryDialogProps) {
   const [activeTab, setActiveTab] = useState<string | null>('videos');
   const [snapshots, setSnapshots] = useState<SnapshotRecord[]>([]);
   const [selectedSnapshotId, setSelectedSnapshotId] = useState<number | null>(null);
@@ -72,15 +81,8 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
     }
 
     let cancelled = false;
-    setActiveTab('videos');
-    setSearchQuery('');
-    setSortColumn('views');
-    setSortDirection('descending');
     setIsLoadingSnapshots(true);
     setErrorMessage(null);
-    setSnapshots([]);
-    setVideos([]);
-    setSelectedSnapshotId(null);
 
     fetchAccountSnapshots(account.id)
       .then((items) => {
@@ -91,6 +93,9 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
         const first = items[0];
         if (first) {
           setSelectedSnapshotId(first.id);
+        } else {
+          setSelectedSnapshotId(null);
+          setVideos([]);
         }
       })
       .catch((error: unknown) => {
@@ -98,7 +103,7 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
           setErrorMessage(
             error instanceof Error
               ? error.message
-              : 'Не вдалося відкрити історію підрахунків.',
+              : 'Не вдалося відкрити дані сторінки.',
           );
         }
       })
@@ -111,7 +116,16 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
     return () => {
       cancelled = true;
     };
-  }, [isOpen, account]);
+  }, [isOpen, account, refreshTrigger]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab('videos');
+      setSearchQuery('');
+      setSortColumn('views');
+      setSortDirection('descending');
+    }
+  }, [isOpen, account?.id]);
 
   useEffect(() => {
     if (!isOpen || selectedSnapshotId === null) {
@@ -142,7 +156,7 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
     return () => {
       cancelled = true;
     };
-  }, [isOpen, selectedSnapshotId]);
+  }, [isOpen, selectedSnapshotId, refreshTrigger]);
 
   const activeSnapshot = useMemo(
     () => snapshots.find((s) => s.id === selectedSnapshotId) ?? snapshots[0] ?? null,
@@ -153,7 +167,7 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
     () =>
       snapshots.map((snap, index) => ({
         value: String(snap.id),
-        label: `${index === 0 ? 'Останній: ' : ''}${formatDateTime(snap.scannedAt)} — ${formatNumber(snap.totalViews)} переглядів (${String(snap.videoCount)} відео)`,
+        label: `${index === 0 ? 'Останній: ' : ''}${formatDateTime(snap.scannedAt)} (${formatNumber(snap.totalViews)})`,
       })),
     [snapshots],
   );
@@ -205,6 +219,15 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
     );
   };
 
+  const fullProfileUrl = account
+    ? /^https?:\/\//i.test(account.url)
+      ? account.url
+      : `https://${account.url}`
+    : '#';
+
+  const quickSortValue =
+    sortColumn === 'views' && sortDirection === 'descending' ? 'top' : 'order';
+
   return (
     <Drawer
       opened={isOpen}
@@ -221,17 +244,38 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
       }}
       title={
         account ? (
-          <Group gap="xs">
-            <Badge
-              size="sm"
-              variant="light"
-              color={PLATFORM_COLORS[account.platform]}
-            >
-              {PLATFORM_LABELS[account.platform]}
-            </Badge>
-            <Text fw={700} size="lg">
+          <Group gap="xs" wrap="wrap">
+            <span
+              className="color-dot"
+              style={{
+                backgroundColor: `var(--mantine-color-${PLATFORM_COLORS[account.platform]}-6)`,
+              }}
+            />
+            <Text fw={700} size="md">
               {account.name}
             </Text>
+            <Button
+              variant="subtle"
+              color="gray"
+              size="compact-xs"
+              leftSection={<RefreshCw size={12} />}
+              loading={isScanning}
+              onClick={() => onAutoScan(account)}
+            >
+              Перерахувати
+            </Button>
+            <Button
+              component="a"
+              href={fullProfileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="subtle"
+              color="gray"
+              size="compact-xs"
+              rightSection={<ExternalLink size={12} />}
+            >
+              Відкрити профіль
+            </Button>
           </Group>
         ) : (
           <Text fw={700}>Деталі сторінки</Text>
@@ -253,16 +297,28 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
         </Group>
       ) : snapshots.length === 0 ? (
         <Paper withBorder p="xl" radius="md" ta="center">
-          <Text size="sm" c="dimmed">
-            Для цієї сторінки ще немає жодного підрахунку переглядів.
-          </Text>
+          <Stack align="center" gap="sm">
+            <Text size="sm" c="dimmed">
+              Для цієї сторінки ще не робили підрахунок переглядів.
+            </Text>
+            {account && (
+              <Button
+                size="xs"
+                leftSection={<RefreshCw size={14} />}
+                loading={isScanning}
+                onClick={() => onAutoScan(account)}
+              >
+                Порахувати перегляди зараз
+              </Button>
+            )}
+          </Stack>
         </Paper>
       ) : (
-        <Stack gap="md" flex={1} style={{ minHeight: 0 }}>
+        <Stack gap="sm" flex={1} style={{ minHeight: 0 }}>
           {activeSnapshot && (
-            <Paper withBorder p="sm" radius="md">
-              <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
-                <div>
+            <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+              <div className="summary-strip">
+                <div className="summary-cell">
                   <Text size="xs" c="dimmed">
                     Усього переглядів
                   </Text>
@@ -270,33 +326,33 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
                     {formatNumber(activeSnapshot.totalViews)}
                   </Text>
                 </div>
-                <div>
+                <div className="summary-cell">
                   <Text size="xs" c="dimmed">
-                    Кількість відео
+                    Відео
                   </Text>
-                  <Text fw={700} size="lg" className="tabular-nums">
+                  <Text fw={600} size="lg" className="tabular-nums">
                     {formatNumber(activeSnapshot.videoCount)}
                   </Text>
                 </div>
-                <div>
+                <div className="summary-cell">
                   <Text size="xs" c="dimmed">
                     У середньому
                   </Text>
-                  <Text fw={700} size="lg" className="tabular-nums">
+                  <Text fw={600} size="lg" className="tabular-nums">
                     {formatNumber(activeSnapshot.averageViews)}
                   </Text>
                 </div>
-                <div>
+                <div className="summary-cell">
                   <Text size="xs" c="dimmed">
                     Найпопулярніше
                   </Text>
-                  <Text fw={700} size="lg" className="tabular-nums">
+                  <Text fw={600} size="lg" className="tabular-nums">
                     {activeSnapshot.topVideo
                       ? formatNumber(activeSnapshot.topVideo.views)
                       : '—'}
                   </Text>
                 </div>
-              </SimpleGrid>
+              </div>
             </Paper>
           )}
 
@@ -327,13 +383,13 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
                 minHeight: 0,
                 display: activeTab === 'videos' ? 'flex' : 'none',
                 flexDirection: 'column',
-                gap: 'var(--mantine-spacing-sm)',
+                gap: '10px',
               }}
             >
-              <Group gap="sm" wrap="wrap">
+              <Group gap="xs" wrap="wrap">
                 <TextInput
                   flex={1}
-                  miw={200}
+                  miw={180}
                   size="xs"
                   name="videoSearch"
                   leftSection={<Search size={14} />}
@@ -341,10 +397,29 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.currentTarget.value)}
                 />
+
+                <SegmentedControl
+                  size="xs"
+                  value={quickSortValue}
+                  onChange={(val) => {
+                    if (val === 'top') {
+                      setSortColumn('views');
+                      setSortDirection('descending');
+                    } else {
+                      setSortColumn('position');
+                      setSortDirection('ascending');
+                    }
+                  }}
+                  data={[
+                    { value: 'top', label: 'Найпопулярніші' },
+                    { value: 'order', label: 'За порядком' },
+                  ]}
+                />
+
                 {snapshots.length > 1 && (
                   <Select
                     size="xs"
-                    w={290}
+                    w={230}
                     name="selectedSnapshot"
                     aria-label="Вибір дати підрахунку"
                     data={snapshotSelectOptions}
@@ -360,28 +435,25 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
                 )}
               </Group>
 
+              {account?.platform === 'youtube' && activeSnapshot?.source === 'auto' && (
+                <details className="yt-info-details">
+                  <summary>
+                    Чому точні цифри тут можуть відрізнятися від підписів на вітрині
+                    каналу?
+                  </summary>
+                  <div>
+                    Програма бере точний перевірений лічильник із самої сторінки кожного
+                    відео (клікніть на назву кліпу, щоб побачити цю саму цифру в плеєрі
+                    YouTube). На загальній вітрині каналу під обкладинками YouTube показує
+                    заокруглені запуски у стрічці Shorts разом із швидкими прогортаннями
+                    (наприклад, «1,1 тис.» на вітрині проти точних «946» усередині відео).
+                  </div>
+                </details>
+              )}
+
               <div role="status" className="visually-hidden">
                 {sortStatusAnnouncement}
               </div>
-
-              {account?.platform === 'youtube' && activeSnapshot?.source === 'auto' && (
-                <Alert
-                  variant="light"
-                  color="blue"
-                  p="xs"
-                  radius="md"
-                  icon={<Info size={16} />}
-                >
-                  <Text size="xs">
-                    <b>Точні зараховані перегляди з плеєра YouTube:</b> кожне число взято
-                    напряму зі сторінки самого відео (клікніть на назву кліпу, щоб
-                    перевірити його на YouTube). На загальній вітрині каналу під
-                    обкладинками YouTube показує заокруглені запуски у стрічці Shorts
-                    разом із швидкими прогортаннями (наприклад, «1,1 тис.» на вітрині
-                    проти точних «946» усередині самого відео).
-                  </Text>
-                </Alert>
-              )}
 
               {isLoadingVideos ? (
                 <Group justify="center" py="xl">
@@ -394,11 +466,15 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
                 <Paper
                   withBorder
                   radius="md"
-                  style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+                  style={{
+                    flex: 1,
+                    minHeight: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                  }}
                 >
                   <ScrollArea flex={1} type="auto">
                     <Table
-                      striped
                       highlightOnHover
                       stickyHeader
                       verticalSpacing="xs"
@@ -410,7 +486,7 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
                       <Table.Thead>
                         <Table.Tr>
                           <Table.Th
-                            w={68}
+                            w={64}
                             scope="col"
                             aria-sort={
                               sortColumn === 'position' ? sortDirection : undefined
@@ -507,7 +583,7 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
                                     </Text>
                                     <ExternalLink
                                       size={12}
-                                      opacity={0.55}
+                                      opacity={0.45}
                                       style={{ flexShrink: 0 }}
                                     />
                                   </a>
@@ -518,7 +594,11 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
                                 )}
                               </Table.Td>
 
-                              <Table.Td ta="right" className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>
+                              <Table.Td
+                                ta="right"
+                                className="tabular-nums"
+                                style={{ whiteSpace: 'nowrap' }}
+                              >
                                 <Text size="sm" fw={700} span>
                                   {formatNumber(vid.views)}
                                 </Text>
@@ -551,18 +631,28 @@ export function HistoryDialog({ isOpen, account, onClose }: HistoryDialogProps) 
               <Paper
                 withBorder
                 radius="md"
-                style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                }}
               >
                 <ScrollArea flex={1} type="auto">
-                  <Table highlightOnHover stickyHeader verticalSpacing="sm" horizontalSpacing="md">
+                  <Table
+                    highlightOnHover
+                    stickyHeader
+                    verticalSpacing="sm"
+                    horizontalSpacing="md"
+                  >
                     <Table.Thead>
                       <Table.Tr>
                         <Table.Th>Коли пораховано</Table.Th>
                         <Table.Th>Спосіб</Table.Th>
-                        <Table.Th ta="right">Усього переглядів</Table.Th>
+                        <Table.Th ta="right">Перегляди</Table.Th>
                         <Table.Th ta="right">Відео</Table.Th>
                         <Table.Th ta="right">У середньому</Table.Th>
-                        <Table.Th ta="right">Дія</Table.Th>
+                        <Table.Th ta="right" />
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
