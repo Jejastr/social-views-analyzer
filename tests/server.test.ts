@@ -31,7 +31,10 @@ describe('Fastify REST API Server (src/server/app.ts)', () => {
     }
   });
 
-  async function createTestApp(options?: { staticDir?: string }) {
+  async function createTestApp(options?: {
+    staticDir?: string;
+    envFilePath?: string;
+  }) {
     const repository = new AnalyticsRepository(':memory:');
     reposToClose.push(repository);
 
@@ -77,6 +80,9 @@ describe('Fastify REST API Server (src/server/app.ts)', () => {
         binaryPath: 'C:\\app\\bin\\yt-dlp.exe',
       }),
       ...(options?.staticDir !== undefined ? { staticDir: options.staticDir } : {}),
+      ...(options?.envFilePath !== undefined
+        ? { envFilePath: options.envFilePath }
+        : {}),
     });
     appsToClose.push(app);
     return app;
@@ -326,5 +332,96 @@ describe('Fastify REST API Server (src/server/app.ts)', () => {
     expect(unknownApiRes.json()).toMatchObject({
       error: { code: 'NOT_FOUND' },
     });
+  });
+
+  it('supports POST /api/accounts/:id/scan/imported, SVA_IMPORT_V1 fallback paste, and safe Meta settings persistence', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sva-env-test-'));
+    tempDirs.push(dir);
+    const envPath = join(dir, '.env');
+    writeFileSync(envPath, '# Local config\nPORT=3000\n', 'utf8');
+
+    const app = await createTestApp({ envFilePath: envPath });
+
+    const igRes = await app.inject({
+      method: 'POST',
+      url: '/api/accounts',
+      payload: {
+        name: 'Instagram Reels UA',
+        url: 'https://www.instagram.com/budni_ua/reels/',
+      },
+    });
+    const igId = (igRes.json() as { id: number }).id;
+
+    const importedRes = await app.inject({
+      method: 'POST',
+      url: `/api/accounts/${String(igId)}/scan/imported`,
+      payload: {
+        videos: [
+          {
+            title: 'Reel 1',
+            url: 'https://www.instagram.com/reel/abc1/',
+            views: 12_500,
+          },
+          {
+            title: 'Reel 2',
+            url: 'https://www.instagram.com/reel/abc2/',
+            views: 7_500,
+          },
+        ],
+      },
+    });
+    expect(importedRes.statusCode).toBe(200);
+    expect(
+      (importedRes.json() as { snapshot: { totalViews: number; videoCount: number } })
+        .snapshot,
+    ).toMatchObject({
+      totalViews: 20_000,
+      videoCount: 2,
+    });
+
+    // Structured clipboard fallback paste (SVA_IMPORT_V1:)
+    const clipPayload = `SVA_IMPORT_V1:${JSON.stringify({
+      v: 1,
+      platform: 'instagram',
+      profileUrl: 'https://www.instagram.com/budni_ua/reels/',
+      videos: [{ title: 'Reel 3', views: 35_000 }],
+    })}`;
+    const fbPasteRes = await app.inject({
+      method: 'POST',
+      url: `/api/accounts/${String(igId)}/scan/fallback`,
+      payload: { rawText: clipPayload, excludePinned: false },
+    });
+    expect(fbPasteRes.statusCode).toBe(200);
+    expect(
+      (fbPasteRes.json() as { snapshot: { totalViews: number } }).snapshot
+        .totalViews,
+    ).toBe(35_000);
+
+    // Meta settings: never leaks raw secret token
+    const metaInit = await app.inject({ method: 'GET', url: '/api/settings/meta' });
+    expect(metaInit.statusCode).toBe(200);
+    expect(metaInit.json()).toEqual({
+      hasToken: false,
+      instagramBusinessAccountId: '',
+      facebookPageId: '',
+    });
+
+    const metaSave = await app.inject({
+      method: 'POST',
+      url: '/api/settings/meta',
+      payload: {
+        metaAccessToken: 'EAAB_secret_token_123',
+        instagramBusinessAccountId: '17841400001',
+        facebookPageId: '9988776655',
+      },
+    });
+    expect(metaSave.statusCode).toBe(200);
+    const savedJson = metaSave.json() as Record<string, unknown>;
+    expect(savedJson).toEqual({
+      hasToken: true,
+      instagramBusinessAccountId: '17841400001',
+      facebookPageId: '9988776655',
+    });
+    expect(JSON.stringify(savedJson)).not.toContain('EAAB_secret_token_123');
   });
 });

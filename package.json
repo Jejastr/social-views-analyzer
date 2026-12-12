@@ -1,6 +1,6 @@
 {
   "name": "social-views-analyzer",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Local PWA for fast short-video views analytics (TikTok, YouTube Shorts, Instagram Reels, Facebook Reels)",
   "type": "module",
   "private": true,

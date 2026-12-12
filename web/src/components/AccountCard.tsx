@@ -10,6 +10,7 @@ import {
 } from '@mantine/core';
 import {
   AlertCircle,
+  Bookmark,
   Check,
   ChevronRight,
   ClipboardPaste,
@@ -53,6 +54,7 @@ export interface AccountCardProps {
   onMoveToFolder: (account: Account, folderId: number | null) => void;
   onAssignProject: (account: Account, projectName: string | null) => void;
   onOpenFallback: (account: Account) => void;
+  onOpenBookmarkletModal: () => void;
   onOpenDetails: (account: Account) => void;
   onEdit: (account: Account) => void;
   onDelete: (account: Account) => void;
@@ -71,6 +73,7 @@ export function AccountCard({
   onMoveToFolder,
   onAssignProject,
   onOpenFallback,
+  onOpenBookmarkletModal,
   onOpenDetails,
   onEdit,
   onDelete,
@@ -309,16 +312,26 @@ export function AccountCard({
                 </div>
               ) : (
                 notice.fallbackRecommended && (
-                  <div>
+                  <Group gap={6} wrap="wrap">
+                    {(account.platform === 'instagram' ||
+                      account.platform === 'facebook') && (
+                      <Button
+                        size="compact-xs"
+                        leftSection={<Bookmark size={13} />}
+                        onClick={onOpenBookmarkletModal}
+                      >
+                        Порахувати Reels в 1 клік
+                      </Button>
+                    )}
                     <Button
                       size="compact-xs"
                       variant="default"
                       leftSection={<ClipboardPaste size={13} />}
                       onClick={() => onOpenFallback(account)}
                     >
-                      Порахувати зі скопійованої сторінки
+                      Вставити текст
                     </Button>
-                  </div>
+                  </Group>
                 )
               )}
             </Stack>

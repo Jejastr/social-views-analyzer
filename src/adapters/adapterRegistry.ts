@@ -88,11 +88,11 @@ export function createDefaultAdapterRegistry(
   });
 
   const instagramAdapter = new InstagramAdapter({
-    ...(resolvedConfig.metaAccessToken !== undefined
-      ? { metaAccessToken: resolvedConfig.metaAccessToken }
+    ...(options?.metaAccessToken !== undefined
+      ? { metaAccessToken: options.metaAccessToken }
       : {}),
-    ...(resolvedConfig.instagramBusinessAccountId !== undefined
-      ? { instagramBusinessAccountId: resolvedConfig.instagramBusinessAccountId }
+    ...(options?.instagramBusinessAccountId !== undefined
+      ? { instagramBusinessAccountId: options.instagramBusinessAccountId }
       : {}),
     ...(resolvedConfig.metaGraphApiVersion !== undefined
       ? { graphApiVersion: resolvedConfig.metaGraphApiVersion }
@@ -101,11 +101,11 @@ export function createDefaultAdapterRegistry(
   });
 
   const facebookAdapter = new FacebookAdapter({
-    ...(resolvedConfig.metaAccessToken !== undefined
-      ? { metaAccessToken: resolvedConfig.metaAccessToken }
+    ...(options?.metaAccessToken !== undefined
+      ? { metaAccessToken: options.metaAccessToken }
       : {}),
-    ...(resolvedConfig.facebookPageId !== undefined
-      ? { facebookPageId: resolvedConfig.facebookPageId }
+    ...(options?.facebookPageId !== undefined
+      ? { facebookPageId: options.facebookPageId }
       : {}),
     ...(resolvedConfig.metaGraphApiVersion !== undefined
       ? { graphApiVersion: resolvedConfig.metaGraphApiVersion }
