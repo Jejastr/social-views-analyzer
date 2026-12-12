@@ -1,38 +1,164 @@
 :root {
-  --native-sidebar-bg: #f8f9fa;
-  --native-canvas-bg: #ffffff;
-  --native-hover-bg: rgba(0, 0, 0, 0.035);
-  --native-row-active-bg: rgba(34, 139, 230, 0.08);
+  color-scheme: dark light;
+
+  /* Warm Light tokens */
+  --obsidian-canvas-light: #f5f5f7;
+  --obsidian-rail-light: #ececf0;
+  --obsidian-card-light: #ffffff;
+  --obsidian-card-hover-light: #fafafc;
+  --obsidian-subtle-light: rgba(24, 24, 27, 0.045);
+  --obsidian-border-light: rgba(24, 24, 27, 0.085);
+  --obsidian-border-hover-light: rgba(24, 24, 27, 0.16);
+  --obsidian-fg-light: #141417;
+  --obsidian-muted-light: #6e6e7a;
+  --obsidian-accent-bg-light: #18181b;
+  --obsidian-accent-bg-hover-light: #27272a;
+  --obsidian-accent-fg-light: #ffffff;
+  --obsidian-positive-light: #059669;
+  --obsidian-positive-bg-light: rgba(16, 185, 129, 0.12);
+  --obsidian-shadow-light: 0 6px 20px -10px rgba(15, 23, 42, 0.08);
+  --obsidian-scroll-thumb-light: #a1a1aa;
+  --obsidian-scroll-track-light: #ececf0;
+
+  /* Warm Obsidian Dark tokens (2B Obsidian Arc) */
+  --obsidian-canvas-dark: #111114;
+  --obsidian-rail-dark: #17171b;
+  --obsidian-card-dark: #1b1b20;
+  --obsidian-card-hover-dark: #212127;
+  --obsidian-subtle-dark: rgba(255, 255, 255, 0.045);
+  --obsidian-border-dark: rgba(255, 255, 255, 0.07);
+  --obsidian-border-hover-dark: rgba(255, 255, 255, 0.14);
+  --obsidian-fg-dark: #f4f4f5;
+  --obsidian-muted-dark: #9a9aa6;
+  --obsidian-accent-bg-dark: #f4f4f5;
+  --obsidian-accent-bg-hover-dark: #ffffff;
+  --obsidian-accent-fg-dark: #09090b;
+  --obsidian-positive-dark: #34d399;
+  --obsidian-positive-bg-dark: rgba(52, 211, 153, 0.14);
+  --obsidian-shadow-dark: 0 10px 28px -14px rgba(0, 0, 0, 0.6);
+  --obsidian-scroll-thumb-dark: #3f3f46;
+  --obsidian-scroll-track-dark: #17171b;
+
+  /* Default to Warm Obsidian Dark before hydration */
+  --obsidian-canvas: var(--obsidian-canvas-dark);
+  --obsidian-rail: var(--obsidian-rail-dark);
+  --obsidian-card: var(--obsidian-card-dark);
+  --obsidian-card-hover: var(--obsidian-card-hover-dark);
+  --obsidian-subtle: var(--obsidian-subtle-dark);
+  --obsidian-border: var(--obsidian-border-dark);
+  --obsidian-border-hover: var(--obsidian-border-hover-dark);
+  --obsidian-fg: var(--obsidian-fg-dark);
+  --obsidian-muted: var(--obsidian-muted-dark);
+  --obsidian-accent-bg: var(--obsidian-accent-bg-dark);
+  --obsidian-accent-bg-hover: var(--obsidian-accent-bg-hover-dark);
+  --obsidian-accent-fg: var(--obsidian-accent-fg-dark);
+  --obsidian-positive: var(--obsidian-positive-dark);
+  --obsidian-positive-bg: var(--obsidian-positive-bg-dark);
+  --obsidian-shadow: var(--obsidian-shadow-dark);
+  --obsidian-scroll-thumb: var(--obsidian-scroll-thumb-dark);
+  --obsidian-scroll-track: var(--obsidian-scroll-track-dark);
+
+  scrollbar-color: var(--obsidian-scroll-thumb) var(--obsidian-scroll-track);
+}
+
+[data-mantine-color-scheme='light'] {
+  color-scheme: light;
+  --obsidian-canvas: var(--obsidian-canvas-light);
+  --obsidian-rail: var(--obsidian-rail-light);
+  --obsidian-card: var(--obsidian-card-light);
+  --obsidian-card-hover: var(--obsidian-card-hover-light);
+  --obsidian-subtle: var(--obsidian-subtle-light);
+  --obsidian-border: var(--obsidian-border-light);
+  --obsidian-border-hover: var(--obsidian-border-hover-light);
+  --obsidian-fg: var(--obsidian-fg-light);
+  --obsidian-muted: var(--obsidian-muted-light);
+  --obsidian-accent-bg: var(--obsidian-accent-bg-light);
+  --obsidian-accent-bg-hover: var(--obsidian-accent-bg-hover-light);
+  --obsidian-accent-fg: var(--obsidian-accent-fg-light);
+  --obsidian-positive: var(--obsidian-positive-light);
+  --obsidian-positive-bg: var(--obsidian-positive-bg-light);
+  --obsidian-shadow: var(--obsidian-shadow-light);
+  --obsidian-scroll-thumb: var(--obsidian-scroll-thumb-light);
+  --obsidian-scroll-track: var(--obsidian-scroll-track-light);
 }
 
 [data-mantine-color-scheme='dark'] {
-  --native-sidebar-bg: #141517;
-  --native-canvas-bg: #1a1b1e;
-  --native-hover-bg: rgba(255, 255, 255, 0.035);
-  --native-row-active-bg: rgba(51, 154, 240, 0.14);
+  color-scheme: dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-mantine-color-scheme='light']) {
-    --native-sidebar-bg: #141517;
-    --native-canvas-bg: #1a1b1e;
-    --native-hover-bg: rgba(255, 255, 255, 0.035);
-    --native-row-active-bg: rgba(51, 154, 240, 0.14);
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--obsidian-scroll-thumb);
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--obsidian-scroll-track);
   }
 }
 
 body {
-  background-color: var(--native-canvas-bg);
+  background-color: var(--obsidian-canvas);
+  color: var(--obsidian-fg);
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Native Sidebar */
-.native-sidebar {
-  background-color: var(--native-sidebar-bg);
+/* AppShell Chrome Overrides */
+.obsidian-app-header {
+  background-color: var(--obsidian-canvas);
+  border-block-end: 1px solid var(--obsidian-border);
+}
+
+.obsidian-app-navbar {
+  background-color: var(--obsidian-canvas);
+  border-inline-end: none;
+}
+
+.obsidian-logo-badge {
+  inline-size: 30px;
+  block-size: 30px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.24);
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
+[data-mantine-color-scheme='light'] .obsidian-logo-badge {
+  background-color: rgba(245, 158, 11, 0.12);
+  border-color: rgba(217, 119, 6, 0.22);
+  color: #d97706;
+}
+
+/* Arc-style Rounded Folder Rail */
+.obsidian-rail-outer {
   block-size: 100%;
+  padding: 10px 0 14px 14px;
+}
+
+@media (max-width: 48em) {
+  .obsidian-rail-outer {
+    padding: 10px;
+  }
+}
+
+.obsidian-rail {
+  background-color: var(--obsidian-rail);
+  border: 1px solid var(--obsidian-border);
+  border-radius: 18px;
+  block-size: 100%;
+  overflow: hidden;
 }
 
 .sidebar-item {
@@ -40,27 +166,37 @@ body {
   align-items: center;
   gap: 10px;
   inline-size: 100%;
-  padding: 7px 10px;
-  border-radius: 7px;
+  padding: 8px 11px;
+  border-radius: 11px;
   border: none;
   background: transparent;
-  color: var(--mantine-color-text);
+  color: var(--obsidian-fg);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   text-align: start;
-  transition: background-color 120ms ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .sidebar-item:hover {
-  background-color: var(--native-hover-bg);
+  background-color: var(--obsidian-subtle);
 }
 
 .sidebar-item.is-active {
-  background-color: var(--native-row-active-bg);
-  color: var(--mantine-color-blue-text);
+  background-color: var(--obsidian-accent-bg);
+  color: var(--obsidian-accent-fg);
   font-weight: 600;
+}
+
+.sidebar-item.is-active .sidebar-count {
+  color: var(--obsidian-accent-fg);
+  opacity: 0.72;
+}
+
+.sidebar-count {
+  font-size: 11.5px;
+  color: var(--obsidian-muted);
 }
 
 .sidebar-folder-wrap {
@@ -79,6 +215,14 @@ body {
   opacity: 1;
 }
 
+.sidebar-status-pill {
+  margin: 10px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background-color: var(--obsidian-subtle);
+  border: 1px solid var(--obsidian-border);
+}
+
 .color-dot {
   inline-size: 8px;
   block-size: 8px;
@@ -86,67 +230,212 @@ body {
   flex-shrink: 0;
 }
 
-/* Summary Strip */
-.summary-strip {
+/* Wide Top Capsule URL Bar */
+.obsidian-capsule {
+  background-color: var(--obsidian-card);
+  border: 1px solid var(--obsidian-border);
+  border-radius: 18px;
+  padding: 8px 10px 8px 14px;
+  box-shadow: var(--obsidian-shadow);
+  transition: border-color 140ms ease;
+}
+
+.obsidian-capsule:focus-within {
+  border-color: var(--obsidian-border-hover);
+}
+
+.obsidian-url-input {
+  flex: 1;
+  min-inline-size: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--obsidian-fg);
+  font: inherit;
+  font-size: 13.5px;
+  padding: 7px 4px;
+}
+
+.obsidian-url-input::placeholder {
+  color: var(--obsidian-muted);
+}
+
+.obsidian-btn-primary {
+  appearance: none;
+  border: none;
+  border-radius: 12px;
+  padding: 9px 18px;
+  background-color: var(--obsidian-accent-bg);
+  color: var(--obsidian-accent-fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+
+.obsidian-btn-primary:hover:not(:disabled) {
+  background-color: var(--obsidian-accent-bg-hover);
+}
+
+.obsidian-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.obsidian-btn-primary:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+/* Bento Surfaces */
+.obsidian-bento-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 14px;
 }
 
-.summary-cell {
-  padding: 14px 18px;
-}
-
-.summary-cell + .summary-cell {
-  border-inline-start: 1px solid var(--mantine-color-default-border);
-}
-
-@media (max-width: 48em) {
-  .summary-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .summary-cell:nth-child(3) {
-    border-inline-start: none;
-  }
-  .summary-cell:nth-child(n + 3) {
-    border-block-start: 1px solid var(--mantine-color-default-border);
+@media (max-width: 56em) {
+  .obsidian-bento-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
-/* Accessible Clickable Card & List Row (modern-web-guidance `card` stretched-trigger pattern) */
-.native-card {
-  position: relative;
-  border: 1px solid var(--mantine-color-default-border);
-  border-radius: var(--mantine-radius-md);
-  background-color: var(--mantine-color-body);
-  padding: 18px;
+.obsidian-bento-card {
+  background-color: var(--obsidian-card);
+  border: 1px solid var(--obsidian-border);
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: var(--obsidian-shadow);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 14px;
-  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
-.native-card:has(.card-primary-trigger:hover) {
-  background-color: var(--native-hover-bg);
+.obsidian-delta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background-color: var(--obsidian-positive-bg);
+  color: var(--obsidian-positive);
 }
 
-.native-card:has(.card-primary-trigger:focus-visible) {
-  outline: 2px solid var(--mantine-color-blue-filled);
+.obsidian-platform-bar {
+  display: flex;
+  block-size: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  gap: 3px;
+  background-color: var(--obsidian-subtle);
+}
+
+.obsidian-platform-segment {
+  block-size: 100%;
+  border-radius: 999px;
+}
+
+/* Tactile Horizontal Account Rows & Bento Grid Cards (accessible stretched trigger) */
+.obsidian-account-row {
+  container-type: inline-size;
+  position: relative;
+  background-color: var(--obsidian-card);
+  border: 1px solid var(--obsidian-border);
+  border-radius: 16px;
+  padding: 13px 16px;
+  box-shadow: var(--obsidian-shadow);
+  transition: background-color 130ms ease, border-color 130ms ease;
+}
+
+.obsidian-account-row:has(.card-primary-trigger:hover) {
+  background-color: var(--obsidian-card-hover);
+  border-color: var(--obsidian-border-hover);
+}
+
+.obsidian-account-row:has(.card-primary-trigger:focus-visible) {
+  outline: 2px solid #fbbf24;
   outline-offset: 2px;
 }
 
-.native-list-row {
+.obsidian-account-row-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.obsidian-row-share {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  min-inline-size: 130px;
+}
+
+@container (max-width: 560px) {
+  .obsidian-row-share {
+    display: none;
+  }
+}
+
+.obsidian-share-track {
+  inline-size: 110px;
+  block-size: 5px;
+  border-radius: 999px;
+  background-color: var(--obsidian-subtle);
+  overflow: hidden;
+}
+
+.obsidian-share-fill {
+  block-size: 100%;
+  border-radius: 999px;
+}
+
+.obsidian-grid-card {
+  container-type: inline-size;
   position: relative;
-  transition: background-color 120ms ease;
+  background-color: var(--obsidian-card);
+  border: 1px solid var(--obsidian-border);
+  border-radius: 18px;
+  padding: 18px;
+  box-shadow: var(--obsidian-shadow);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  transition: background-color 130ms ease, border-color 130ms ease;
 }
 
-.native-list-row:has(.card-primary-trigger:hover) {
-  background-color: var(--native-hover-bg);
+.obsidian-grid-card:has(.card-primary-trigger:hover) {
+  background-color: var(--obsidian-card-hover);
+  border-color: var(--obsidian-border-hover);
 }
 
-.native-list-row:has(.card-primary-trigger:focus-visible) {
-  outline: 2px solid var(--mantine-color-blue-filled);
-  outline-offset: -2px;
+.obsidian-grid-card:has(.card-primary-trigger:focus-visible) {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+.obsidian-platform-badge {
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+  border: 1px solid var(--obsidian-border);
 }
 
 .card-primary-trigger {
@@ -167,19 +456,47 @@ body {
   inset: 0;
 }
 
-.native-card :is(a, button:not(.card-primary-trigger), input),
-.native-list-row :is(a, button:not(.card-primary-trigger), input) {
+.obsidian-account-row :is(a, button:not(.card-primary-trigger), input),
+.obsidian-grid-card :is(a, button:not(.card-primary-trigger), input) {
   position: relative;
   z-index: 1;
+}
+
+/* Summary Strip (used inside Drawer) */
+.summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background-color: var(--obsidian-card);
+}
+
+.summary-cell {
+  padding: 13px 16px;
+}
+
+.summary-cell + .summary-cell {
+  border-inline-start: 1px solid var(--obsidian-border);
+}
+
+@media (max-width: 48em) {
+  .summary-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .summary-cell:nth-child(3) {
+    border-inline-start: none;
+  }
+  .summary-cell:nth-child(n + 3) {
+    border-block-start: 1px solid var(--obsidian-border);
+  }
 }
 
 /* Native <details> disclosure for secondary YouTube accounting note */
 .yt-info-details {
   font-size: var(--mantine-font-size-xs);
-  color: var(--mantine-color-dimmed);
-  border: 1px solid var(--mantine-color-default-border);
-  border-radius: var(--mantine-radius-sm);
-  padding: 6px 10px;
+  color: var(--obsidian-muted);
+  background-color: var(--obsidian-card);
+  border: 1px solid var(--obsidian-border);
+  border-radius: 12px;
+  padding: 8px 12px;
 }
 
 .yt-info-details summary {
@@ -190,7 +507,7 @@ body {
 
 .yt-info-details[open] summary {
   margin-block-end: 6px;
-  color: var(--mantine-color-text);
+  color: var(--obsidian-fg);
 }
 
 /* Sortable table headers */
@@ -213,7 +530,7 @@ body {
 }
 
 .sortable-th-btn:focus-visible {
-  outline: 2px solid var(--mantine-color-blue-filled);
+  outline: 2px solid #fbbf24;
   outline-offset: 2px;
   border-radius: 4px;
 }

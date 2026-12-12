@@ -3,20 +3,12 @@ import {
   Burger,
   Button,
   Group,
-  SegmentedControl,
   Text,
   Tooltip,
   useComputedColorScheme,
   useMantineColorScheme,
 } from '@mantine/core';
-import {
-  BarChart3,
-  LayoutGrid,
-  List,
-  Moon,
-  RefreshCw,
-  Sun,
-} from 'lucide-react';
+import { BarChart3, Moon, RefreshCw, Sun } from 'lucide-react';
 
 export type ViewMode = 'table' | 'cards';
 
@@ -26,8 +18,6 @@ export interface DashboardHeaderProps {
   sectionTitle: string;
   sectionColor?: string;
   sectionCount: number;
-  viewMode: ViewMode;
-  onChangeViewMode: (mode: ViewMode) => void;
   onRefreshScope: () => void;
   isBusy: boolean;
   hasAccountsInScope: boolean;
@@ -39,8 +29,6 @@ export function DashboardHeader({
   sectionTitle,
   sectionColor,
   sectionCount,
-  viewMode,
-  onChangeViewMode,
   onRefreshScope,
   isBusy,
   hasAccountsInScope,
@@ -64,19 +52,22 @@ export function DashboardHeader({
           size="sm"
           aria-label="Відкрити панель папок"
         />
-        <BarChart3
-          size={18}
-          strokeWidth={2.2}
-          color="var(--mantine-color-blue-filled)"
-          style={{ flexShrink: 0 }}
-        />
+        <span className="obsidian-logo-badge" aria-hidden="true">
+          <BarChart3 size={16} strokeWidth={2.2} />
+        </span>
+        <Text fw={600} size="sm" visibleFrom="xs">
+          Аналіз переглядів
+        </Text>
+        <Text size="xs" c="dimmed" visibleFrom="xs" aria-hidden="true">
+          /
+        </Text>
         {sectionColor && (
           <span
             className="color-dot"
             style={{ backgroundColor: `var(--mantine-color-${sectionColor}-6)` }}
           />
         )}
-        <Text fw={600} size="sm" truncate>
+        <Text fw={500} size="sm" truncate>
           {sectionTitle}
         </Text>
         <Text size="xs" c="dimmed" className="tabular-nums">
@@ -85,33 +76,6 @@ export function DashboardHeader({
       </Group>
 
       <Group gap="xs" wrap="nowrap">
-        <SegmentedControl
-          size="xs"
-          value={viewMode}
-          onChange={(val) => onChangeViewMode(val as ViewMode)}
-          visibleFrom="xs"
-          data={[
-            {
-              value: 'table',
-              label: (
-                <Group gap={5} wrap="nowrap">
-                  <List size={14} />
-                  <span>Список</span>
-                </Group>
-              ),
-            },
-            {
-              value: 'cards',
-              label: (
-                <Group gap={5} wrap="nowrap">
-                  <LayoutGrid size={14} />
-                  <span>Картки</span>
-                </Group>
-              ),
-            },
-          ]}
-        />
-
         {hasAccountsInScope && (
           <Button
             variant="subtle"

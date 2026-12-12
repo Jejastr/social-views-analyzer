@@ -46,8 +46,22 @@ export const PLATFORM_LABELS: Readonly<Record<Platform, string>> = {
 export const PLATFORM_COLORS: Readonly<Record<Platform, string>> = {
   tiktok: 'teal',
   youtube: 'red',
-  instagram: 'grape',
+  instagram: 'pink',
   facebook: 'blue',
+};
+
+export const PLATFORM_SHORT_CODES: Readonly<Record<Platform, string>> = {
+  tiktok: 'TT',
+  youtube: 'YT',
+  instagram: 'IG',
+  facebook: 'FB',
+};
+
+export const PLATFORM_HEX: Readonly<Record<Platform, string>> = {
+  tiktok: '#14b8a6',
+  youtube: '#ef4444',
+  instagram: '#ec4899',
+  facebook: '#3b82f6',
 };
 
 export const SOURCE_LABELS: Readonly<Record<SnapshotSource, string>> = {
