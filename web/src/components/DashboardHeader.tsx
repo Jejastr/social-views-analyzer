@@ -8,7 +8,7 @@ import {
   useComputedColorScheme,
   useMantineColorScheme,
 } from '@mantine/core';
-import { BarChart3, Moon, RefreshCw, Sun } from 'lucide-react';
+import { BarChart3, Moon, Plus, RefreshCw, Sun, X } from 'lucide-react';
 
 export type ViewMode = 'table' | 'cards';
 
@@ -18,6 +18,8 @@ export interface DashboardHeaderProps {
   sectionTitle: string;
   sectionColor?: string;
   sectionCount: number;
+  isAddBarOpen: boolean;
+  onToggleAddBar: () => void;
   onRefreshScope: () => void;
   isBusy: boolean;
   hasAccountsInScope: boolean;
@@ -29,6 +31,8 @@ export function DashboardHeader({
   sectionTitle,
   sectionColor,
   sectionCount,
+  isAddBarOpen,
+  onToggleAddBar,
   onRefreshScope,
   isBusy,
   hasAccountsInScope,
@@ -76,6 +80,20 @@ export function DashboardHeader({
       </Group>
 
       <Group gap="xs" wrap="nowrap">
+        <button
+          type="button"
+          className="obsidian-header-add-btn"
+          aria-expanded={isAddBarOpen}
+          onClick={onToggleAddBar}
+        >
+          {isAddBarOpen ? (
+            <X size={13} aria-hidden="true" />
+          ) : (
+            <Plus size={13} aria-hidden="true" />
+          )}
+          <span>{isAddBarOpen ? 'Сховати' : 'Додати сторінку'}</span>
+        </button>
+
         {hasAccountsInScope && (
           <Button
             variant="subtle"
