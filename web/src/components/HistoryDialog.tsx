@@ -32,8 +32,7 @@ import type { Account, SnapshotRecord, StoredVideoRecord } from '../types';
 import {
   formatDateTime,
   formatNumber,
-  PLATFORM_COLORS,
-  PLATFORM_LABELS,
+  PLATFORM_HEX,
   SOURCE_LABELS,
 } from '../utils/format';
 
@@ -236,10 +235,18 @@ export function HistoryDialog({
       size="xl"
       padding="lg"
       styles={{
+        content: {
+          backgroundColor: 'var(--obsidian-canvas)',
+        },
+        header: {
+          backgroundColor: 'var(--obsidian-canvas)',
+          borderBottom: '1px solid var(--obsidian-border)',
+        },
         body: {
           height: 'calc(100dvh - 76px)',
           display: 'flex',
           flexDirection: 'column',
+          paddingTop: 14,
         },
       }}
       title={
@@ -248,7 +255,7 @@ export function HistoryDialog({
             <span
               className="color-dot"
               style={{
-                backgroundColor: `var(--mantine-color-${PLATFORM_COLORS[account.platform]}-6)`,
+                backgroundColor: PLATFORM_HEX[account.platform],
               }}
             />
             <Text fw={700} size="md">
@@ -316,7 +323,14 @@ export function HistoryDialog({
       ) : (
         <Stack gap="sm" flex={1} style={{ minHeight: 0 }}>
           {activeSnapshot && (
-            <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+            <Paper
+              radius="lg"
+              style={{
+                overflow: 'hidden',
+                border: '1px solid var(--obsidian-border)',
+                backgroundColor: 'var(--obsidian-card)',
+              }}
+            >
               <div className="summary-strip">
                 <div className="summary-cell">
                   <Text size="xs" c="dimmed">
@@ -464,13 +478,15 @@ export function HistoryDialog({
                 </Group>
               ) : (
                 <Paper
-                  withBorder
-                  radius="md"
+                  radius="lg"
                   style={{
                     flex: 1,
                     minHeight: 0,
                     display: 'flex',
                     flexDirection: 'column',
+                    border: '1px solid var(--obsidian-border)',
+                    backgroundColor: 'var(--obsidian-card)',
+                    overflow: 'hidden',
                   }}
                 >
                   <ScrollArea flex={1} type="auto">
@@ -629,13 +645,15 @@ export function HistoryDialog({
               }}
             >
               <Paper
-                withBorder
-                radius="md"
+                radius="lg"
                 style={{
                   flex: 1,
                   minHeight: 0,
                   display: 'flex',
                   flexDirection: 'column',
+                  border: '1px solid var(--obsidian-border)',
+                  backgroundColor: 'var(--obsidian-card)',
+                  overflow: 'hidden',
                 }}
               >
                 <ScrollArea flex={1} type="auto">

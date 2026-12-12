@@ -1,7 +1,6 @@
 import {
   ActionIcon,
   Alert,
-  Badge,
   Button,
   Group,
   Menu,
@@ -28,8 +27,9 @@ import {
   formatDateTime,
   formatNumber,
   formatSignedDelta,
-  PLATFORM_COLORS,
+  PLATFORM_HEX,
   PLATFORM_LABELS,
+  PLATFORM_SHORT_CODES,
 } from '../utils/format';
 
 export interface CardFallbackNotice {
@@ -71,46 +71,52 @@ export function AccountCard({
 }: AccountCardProps) {
   const { account, latestSnapshot, diff } = overview;
   const isToolMissing = notice?.code === 'TOOL_MISSING';
+  const platformHex = PLATFORM_HEX[account.platform];
   const assignedFolder =
     account.folderId !== null
       ? folders.find((f) => f.id === account.folderId) ?? null
       : null;
 
   return (
-    <article className="native-card">
+    <article className="obsidian-grid-card">
       <header>
         <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <Group gap={8} mb={4}>
-              <Group gap={5} wrap="nowrap">
-                <span
-                  className="color-dot"
-                  style={{
-                    backgroundColor: `var(--mantine-color-${PLATFORM_COLORS[account.platform]}-6)`,
-                  }}
-                />
-                <Text size="xs" c="dimmed" fw={500}>
+          <Group gap={11} wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
+            <span
+              className="obsidian-platform-badge"
+              aria-hidden="true"
+              style={{
+                backgroundColor: `${platformHex}1a`,
+                borderColor: `${platformHex}38`,
+                color: platformHex,
+              }}
+            >
+              {PLATFORM_SHORT_CODES[account.platform]}
+            </span>
+
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <h3 style={{ margin: 0, fontSize: '1rem', lineHeight: 1.3 }}>
+                <button
+                  type="button"
+                  className="card-primary-trigger"
+                  onClick={() => onOpenDetails(account)}
+                >
+                  {account.name}
+                </button>
+              </h3>
+
+              <Group gap={6} mt={3}>
+                <Text size="xs" c="dimmed">
                   {PLATFORM_LABELS[account.platform]}
                 </Text>
+                {showFolderBadge && assignedFolder && (
+                  <Text size="xs" c="dimmed">
+                    · {assignedFolder.name}
+                  </Text>
+                )}
               </Group>
-
-              {showFolderBadge && assignedFolder && (
-                <Text size="xs" c="dimmed">
-                  • {assignedFolder.name}
-                </Text>
-              )}
-            </Group>
-
-            <h3 style={{ margin: 0, fontSize: '1rem', lineHeight: 1.35 }}>
-              <button
-                type="button"
-                className="card-primary-trigger"
-                onClick={() => onOpenDetails(account)}
-              >
-                {account.name}
-              </button>
-            </h3>
-          </div>
+            </div>
+          </Group>
 
           <Menu position="bottom-end" withinPortal shadow="md" width={220}>
             <Menu.Target>
@@ -184,9 +190,6 @@ export function AccountCard({
               <Text fw={700} fz={28} lh={1.15} className="tabular-nums">
                 {formatNumber(latestSnapshot.totalViews)}
               </Text>
-              <Text size="xs" c="dimmed">
-                переглядів
-              </Text>
               {account.platform === 'youtube' && latestSnapshot.source === 'auto' && (
                 <Tooltip
                   multiline
@@ -197,7 +200,7 @@ export function AccountCard({
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      color: 'var(--mantine-color-dimmed)',
+                      color: 'var(--obsidian-muted)',
                       position: 'relative',
                       zIndex: 1,
                     }}
@@ -207,21 +210,27 @@ export function AccountCard({
                 </Tooltip>
               )}
               {diff && diff.totalViewsDelta !== 0 && (
-                <Badge
-                  size="xs"
-                  variant="light"
-                  color={diff.totalViewsDelta > 0 ? 'teal' : 'red'}
+                <span
+                  className="obsidian-delta-pill tabular-nums"
+                  style={
+                    diff.totalViewsDelta < 0
+                      ? {
+                          backgroundColor: 'rgba(239, 68, 68, 0.14)',
+                          color: '#f87171',
+                        }
+                      : undefined
+                  }
                 >
                   {formatSignedDelta(diff.totalViewsDelta)}
-                </Badge>
+                </span>
               )}
             </Group>
 
             <Text size="xs" c="dimmed" className="tabular-nums">
-              {formatNumber(latestSnapshot.videoCount)} відео •{' '}
-              {formatNumber(latestSnapshot.averageViews)} сер.
+              {formatNumber(latestSnapshot.videoCount)} відео · ~
+              {formatNumber(latestSnapshot.averageViews)} / відео
               {latestSnapshot.topVideo
-                ? ` • ${formatNumber(latestSnapshot.topVideo.views)} топ`
+                ? ` · топ ${formatNumber(latestSnapshot.topVideo.views)}`
                 : ''}
             </Text>
           </Stack>
@@ -239,6 +248,7 @@ export function AccountCard({
             color="orange"
             variant="light"
             p="xs"
+            radius="md"
             icon={<AlertCircle size={15} />}
           >
             <Stack gap={6}>

@@ -8,8 +8,22 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 
 const theme = createTheme({
-  primaryColor: 'blue',
-  defaultRadius: 'md',
+  primaryColor: 'yellow',
+  defaultRadius: 'lg',
+  colors: {
+    dark: [
+      '#F4F4F5',
+      '#D4D4D8',
+      '#A1A1AA',
+      '#71717A',
+      '#3F3F46',
+      '#27272E',
+      '#202026',
+      '#1B1B20',
+      '#17171B',
+      '#111114',
+    ],
+  },
   fontFamily:
     "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
   headings: {
@@ -34,7 +48,7 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <MantineProvider theme={theme} defaultColorScheme="auto">
+    <MantineProvider theme={theme} defaultColorScheme="dark">
       <App />
     </MantineProvider>
   </StrictMode>,

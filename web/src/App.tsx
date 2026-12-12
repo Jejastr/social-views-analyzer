@@ -6,7 +6,6 @@ import {
   Group,
   Loader,
   Modal,
-  Paper,
   Select,
   SimpleGrid,
   Stack,
@@ -467,13 +466,17 @@ export function App() {
 
   return (
     <AppShell
-      header={{ height: 56 }}
+      header={{ height: 54 }}
       navbar={{
-        width: 248,
+        width: 256,
         breakpoint: 'sm',
         collapsed: { mobile: !navOpened },
       }}
       padding="lg"
+      classNames={{
+        header: 'obsidian-app-header',
+        navbar: 'obsidian-app-navbar',
+      }}
     >
       <AppShell.Header>
         <DashboardHeader
@@ -482,8 +485,6 @@ export function App() {
           sectionTitle={sectionTitle}
           sectionColor={activeFolderObj?.color}
           sectionCount={visibleAccounts.length}
-          viewMode={viewMode}
-          onChangeViewMode={setViewMode}
           onRefreshScope={() => void handleRecalculateScope()}
           isBusy={scanningIds.size > 0 || isInstallingYtDlp}
           hasAccountsInScope={visibleAccounts.length > 0}
@@ -499,6 +500,7 @@ export function App() {
           }}
           folders={summary.folders}
           totalAccountsCount={summary.totalAccounts}
+          globalTotalViews={summary.globalTotalViews}
           unassignedAccountsCount={unassignedCount}
           onCreateFolder={() => {
             setEditingFolder(null);
@@ -513,13 +515,18 @@ export function App() {
       </AppShell.Navbar>
 
       <AppShell.Main>
-        <Stack gap="md" maw={1160} mx="auto">
-          {/* Single Primary Action: Paste Link -> Calculate (Progressive Disclosure) */}
-          <Paper withBorder p="sm" radius="md">
+        <Stack gap={14} maw={1080} mx="auto">
+          {/* Wide Obsidian Arc Capsule URL Bar (Progressive Disclosure) */}
+          <div className="obsidian-capsule">
             <form onSubmit={(e) => void handleQuickSubmit(e)}>
               <Group gap="xs" wrap="nowrap">
-                <TextInput
-                  flex={1}
+                <Link2
+                  size={16}
+                  style={{ color: 'var(--obsidian-muted)', flexShrink: 0 }}
+                  aria-hidden="true"
+                />
+                <input
+                  className="obsidian-url-input"
                   name="quickUrl"
                   type="url"
                   required
@@ -527,23 +534,31 @@ export function App() {
                   autoCapitalize="none"
                   spellCheck={false}
                   aria-label="Посилання на сторінку в соцмережі"
-                  leftSection={<Link2 size={15} />}
                   placeholder="Вставте посилання на YouTube, TikTok, Instagram або Facebook..."
                   value={quickUrl}
                   onChange={(e) => setQuickUrl(e.currentTarget.value)}
                 />
 
-                <Button
+                <button
                   type="submit"
-                  loading={isQuickAdding}
-                  disabled={isInstallingYtDlp}
+                  className="obsidian-btn-primary"
+                  disabled={isQuickAdding || isInstallingYtDlp}
                 >
-                  Порахувати
-                </Button>
+                  {isQuickAdding && <Loader size={13} color="currentColor" />}
+                  <span>{isQuickAdding ? 'Рахуємо...' : 'Порахувати'}</span>
+                </button>
               </Group>
 
               <Collapse expanded={hasTypedUrl}>
-                <Group gap="sm" mt="xs" wrap="wrap">
+                <Group
+                  gap="sm"
+                  mt="xs"
+                  pt="xs"
+                  pb={4}
+                  px={4}
+                  wrap="wrap"
+                  style={{ borderTop: '1px solid var(--obsidian-border)' }}
+                >
                   <TextInput
                     flex={1}
                     miw={180}
@@ -569,12 +584,13 @@ export function App() {
                 </Group>
               </Collapse>
             </form>
-          </Paper>
+          </div>
 
           {ytDlpInstalled === false && (
             <Alert
               color="orange"
               variant="light"
+              radius="lg"
               title="Увімкніть автоматичний підрахунок за посиланням"
               icon={<Download size={17} />}
             >
@@ -597,10 +613,14 @@ export function App() {
 
           {visibleAccounts.length > 0 && (
             <GlobalStatsBar
+              sectionTitle={sectionTitle}
+              accounts={visibleAccounts}
               totalViews={scopedMetrics.totalViews}
               videoCount={scopedMetrics.videoCount}
               averageViews={scopedMetrics.averageViews}
               accountCount={scopedMetrics.accountCount}
+              viewMode={viewMode}
+              onChangeViewMode={setViewMode}
             />
           )}
 
@@ -608,6 +628,7 @@ export function App() {
             <Alert
               color="gray"
               variant="light"
+              radius="lg"
               p="xs"
               withCloseButton
               closeButtonLabel="Закрити повідомлення"
@@ -626,7 +647,7 @@ export function App() {
               </Text>
             </Group>
           ) : visibleAccounts.length === 0 ? (
-            <Paper withBorder p={36} radius="md" ta="center">
+            <div className="obsidian-bento-card" style={{ padding: '40px 24px', textAlign: 'center' }}>
               <Stack align="center" gap={6} maw={440} mx="auto">
                 <Text fw={600} size="md">
                   {activeFilter.kind === 'folder'
@@ -634,16 +655,15 @@ export function App() {
                     : 'Ще немає доданих сторінок'}
                 </Text>
                 <Text size="sm" c="dimmed">
-                  Вставте посилання на канал або профіль у поле вище та натисніть
+                  Вставте посилання на канал або профіль у капсулу вище та натисніть
                   «Порахувати» — усі короткі відео та сума їхніх переглядів з’являться тут.
                 </Text>
               </Stack>
-            </Paper>
+            </div>
           ) : (
             <>
-              <Text size="xs" c="dimmed" px={2}>
-                Натисніть на будь-яку сторінку, щоб переглянути список усіх її відео та
-                історію підрахунків
+              <Text size="xs" c="dimmed" px={4}>
+                Натисніть на будь-яку картку, щоб відкрити список усіх відео та історію підрахунків
               </Text>
 
               {viewMode === 'table' ? (
@@ -666,7 +686,7 @@ export function App() {
                   onDelete={(acc) => setDeletingAccount(acc)}
                 />
               ) : (
-                <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={14}>
                   {visibleAccounts.map((overview) => (
                     <AccountCard
                       key={overview.account.id}
