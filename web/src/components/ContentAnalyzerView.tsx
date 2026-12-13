@@ -184,6 +184,7 @@ export function ContentAnalyzerView({
     null,
   );
   const [scopeAiError, setScopeAiError] = useState<string | null>(null);
+  const [scopeStopNotice, setScopeStopNotice] = useState<string | null>(null);
   const scopeCancelRef = useRef(false);
 
   const [aiVideoItem, setAiVideoItem] = useState<AnalyzedVideoItem | null>(null);
@@ -258,6 +259,7 @@ export function ContentAnalyzerView({
   useEffect(() => {
     let cancelled = false;
     setScopeAiError(null);
+    setScopeStopNotice(null);
     fetchScopeAiSummary(scopeCacheKey)
       .then((res) => {
         if (cancelled) {
@@ -278,6 +280,7 @@ export function ContentAnalyzerView({
   const handleGenerateScopeAi = async (_forceRefresh = false): Promise<void> => {
     scopeCancelRef.current = false;
     setScopeAiError(null);
+    setScopeStopNotice(null);
     setIsLoadingScopeAi(true);
 
     const folderParam: number | 'unassigned' | undefined =
@@ -292,7 +295,7 @@ export function ContentAnalyzerView({
       selectedPlatform !== 'all' ? (selectedPlatform as Platform) : undefined;
 
     try {
-      const selection = selectVideosForScopeReview(report?.items ?? [], 4, 2);
+      const selection = selectVideosForScopeReview(report?.items ?? [], 3, 2);
       const toWatch = selection.ordered.filter(({ item }) => !item.hasAiReview);
       const totalSteps = toWatch.length + 1;
       let watchedIdx = 0;
@@ -307,12 +310,12 @@ export function ContentAnalyzerView({
             continue;
           }
           watchedIdx += 1;
-          const rolePrefix = role === 'hit' ? 'Заліт' : 'Слабке відео';
+          const rolePrefix = role === 'hit' ? 'сильне відео' : 'слабше відео';
           setScopeProgress({
             stage: 'watching',
             current: watchedIdx,
             total: totalSteps,
-            currentLabel: `Дивимось ${rolePrefix.toLowerCase()}: ${item.title ?? item.accountName}`,
+            currentLabel: `Дивимось ${rolePrefix}: ${item.title ?? item.accountName}`,
             skipped: skippedCount,
           });
           try {
@@ -336,6 +339,9 @@ export function ContentAnalyzerView({
       }
 
       if (scopeCancelRef.current) {
+        setScopeStopNotice(
+          'Аналіз зупинено. Уже переглянуті відео збережено й не завантажуватимуться повторно.',
+        );
         await loadReport();
         return;
       }
@@ -344,7 +350,7 @@ export function ContentAnalyzerView({
         stage: 'synthesizing',
         current: totalSteps,
         total: totalSteps,
-        currentLabel: 'Зводимо AI-висновок по змісту переглянутих відео…',
+        currentLabel: 'Формуємо головний висновок по змісту відео…',
         skipped: skippedCount,
       });
 
@@ -692,46 +698,46 @@ export function ContentAnalyzerView({
             <Group gap={8} align="center" wrap="wrap">
               <Sparkles size={16} color="#fbbf24" aria-hidden="true" />
               <Text fw={700} size="md">
-                Аналізатор контенту
+                Розбір відео
               </Text>
-              <span className="obsidian-scope-pill">
-                {activeFilter.kind === 'folder' && activeFolderColor && (
-                  <span
-                    className="color-dot"
-                    style={{
-                      backgroundColor: `var(--mantine-color-${activeFolderColor}-6)`,
-                    }}
-                    aria-hidden="true"
-                  />
-                )}
-                <span>{sectionTitle}</span>
-                {activeFilter.kind === 'folder' && (
-                  <button
-                    type="button"
-                    className="obsidian-scope-pill-clear"
-                    aria-label="Показати всі сторінки"
-                    title="Показати всі сторінки"
-                    onClick={onResetFolderFilter}
-                  >
-                    <X size={11} aria-hidden="true" />
-                  </button>
-                )}
-              </span>
+              {(activeFilter.kind === 'folder' || activeFilter.kind === 'unassigned') && (
+                <span className="obsidian-scope-pill">
+                  {activeFilter.kind === 'folder' && activeFolderColor && (
+                    <span
+                      className="color-dot"
+                      style={{
+                        backgroundColor: `var(--mantine-color-${activeFolderColor}-6)`,
+                      }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>{sectionTitle}</span>
+                  {activeFilter.kind === 'folder' && (
+                    <button
+                      type="button"
+                      className="obsidian-scope-pill-clear"
+                      aria-label="Показати всі сторінки"
+                      title="Показати всі сторінки"
+                      onClick={onResetFolderFilter}
+                    >
+                      <X size={11} aria-hidden="true" />
+                    </button>
+                  )}
+                </span>
+              )}
               {isLoading && report !== null && (
                 <Group gap={6} wrap="nowrap">
                   <Loader size={12} />
                   <Text size="xs" c="dimmed">
-                    Оновлюємо зріз…
+                    Оновлюємо…
                   </Text>
                 </Group>
               )}
             </Group>
             <Text size="xs" c="dimmed" mt={4}>
               {activeFilter.kind === 'folder'
-                ? `Аналізуємо ролики лише з папки «${sectionTitle}». Оберіть іншу папку зліва або натисніть ×, щоб повернути всі.`
-                : hasFolders
-                  ? 'Зараз аналізуються всі сторінки. Натисніть на папку зліва, щоб побачити зальоти та AI-висновки окремо по ній.'
-                  : 'Порівняння кожного ролика з медіаною його каналу, теги форматів та AI-підсумок.'}
+                ? `Аналізуємо тільки папку «${sectionTitle}».`
+                : 'Що саме працює у ваших відео, а що просідає.'}
             </Text>
           </div>
 
@@ -826,10 +832,10 @@ export function ContentAnalyzerView({
         <div className="obsidian-bento-card" style={{ padding: '36px 24px', textAlign: 'center' }}>
           <Stack align="center" gap={6} maw={460} mx="auto">
             <Text fw={600} size="md">
-              Немає відео для аналізу у цьому зрізі
+              У цьому виборі ще немає відео
             </Text>
             <Text size="sm" c="dimmed">
-              Оберіть інший період, папку або додайте й порахуйте сторінки на вкладці «Перегляди».
+              Оберіть інший період, папку або порахуйте сторінки на вкладці «Перегляди».
             </Text>
           </Stack>
         </div>
@@ -842,46 +848,52 @@ export function ContentAnalyzerView({
           }}
         >
           {/* Calm 3-Metric Strip */}
-          <div className="obsidian-analyzer-strip" aria-label="Ключові цифри зрізу">
-            <div className="obsidian-analyzer-strip-item">
-              <Text size="xs" c="dimmed">
-                Зальоти (≥ 2.5×):
-              </Text>
-              <Text
-                size="sm"
-                fw={700}
-                className="tabular-nums"
-                style={{ color: 'var(--obsidian-positive)' }}
-              >
-                {formatNumber(summary.hitCount)} із {formatNumber(summary.totalVideos)} (
-                {Math.round((summary.hitCount / summary.totalVideos) * 100)}%)
-              </Text>
-            </div>
-
-            <div className="obsidian-analyzer-strip-item">
-              <Text size="xs" c="dimmed">
-                Медіана зрізу:
-              </Text>
-              <Text size="sm" fw={700} className="tabular-nums">
-                {formatNumber(summary.medianViews)}
-              </Text>
-            </div>
-
-            {summary.topOutlier && (
+          <div className="obsidian-analyzer-strip" aria-label="Ключові цифри">
+            <Tooltip label="Набрали у 2.5+ раза більше, ніж зазвичай на каналі">
               <div className="obsidian-analyzer-strip-item">
                 <Text size="xs" c="dimmed">
-                  Найсильніший заліт:
+                  Успішні відео:
                 </Text>
                 <Text
                   size="sm"
                   fw={700}
                   className="tabular-nums"
-                  style={{ color: '#fbbf24' }}
+                  style={{ color: 'var(--obsidian-positive)' }}
                 >
-                  {formatOutlierMultiplier(summary.topOutlier.outlierScore)} (
-                  {formatCompactNumber(summary.topOutlier.views)})
+                  {formatNumber(summary.hitCount)} із {formatNumber(summary.totalVideos)} (
+                  {Math.round((summary.hitCount / summary.totalVideos) * 100)}%)
                 </Text>
               </div>
+            </Tooltip>
+
+            <Tooltip label="Типова кількість переглядів одного відео">
+              <div className="obsidian-analyzer-strip-item">
+                <Text size="xs" c="dimmed">
+                  Зазвичай набирає:
+                </Text>
+                <Text size="sm" fw={700} className="tabular-nums">
+                  {formatNumber(summary.medianViews)}
+                </Text>
+              </div>
+            </Tooltip>
+
+            {summary.topOutlier && (
+              <Tooltip label="Найсильніший результат відносно норми каналу">
+                <div className="obsidian-analyzer-strip-item">
+                  <Text size="xs" c="dimmed">
+                    Рекордне відео:
+                  </Text>
+                  <Text
+                    size="sm"
+                    fw={700}
+                    className="tabular-nums"
+                    style={{ color: '#fbbf24' }}
+                  >
+                    {formatOutlierMultiplier(summary.topOutlier.outlierScore)} (
+                    {formatCompactNumber(summary.topOutlier.views)})
+                  </Text>
+                </div>
+              </Tooltip>
             )}
           </div>
 
@@ -896,10 +908,10 @@ export function ContentAnalyzerView({
           >
             <Tabs.List mb="md">
               <Tabs.Tab value="ai" leftSection={<Sparkles size={14} />}>
-                AI-підсумок
+                Головне від AI
               </Tabs.Tab>
               <Tabs.Tab value="videos" leftSection={<ListVideo size={14} />}>
-                Відео та зальоти ({formatNumber(summary.totalVideos)})
+                Усі відео ({formatNumber(summary.totalVideos)})
               </Tabs.Tab>
             </Tabs.List>
 
@@ -913,7 +925,7 @@ export function ContentAnalyzerView({
                         <Group gap={6}>
                           <Sparkles size={16} color="#fbbf24" aria-hidden="true" />
                           <Text size="sm" fw={700}>
-                            Підключіть Gemini API для 1-клік AI-підсумків
+                            Підключіть Gemini API для аналізу відео
                           </Text>
                         </Group>
                         <Text size="xs" c="dimmed" lh={1.5}>
@@ -926,8 +938,7 @@ export function ContentAnalyzerView({
                           >
                             Google AI Studio
                           </a>{' '}
-                          — і Gemini за кілька секунд пояснить, що саме залітає, які помилки
-                          зливають перегляди та дасть 5 готових ідей.
+                          — і AI подивиться ваші ролики, пояснить що працює та дасть 5 ідей.
                         </Text>
                       </Stack>
 
@@ -947,7 +958,7 @@ export function ContentAnalyzerView({
                           <Group gap={8} wrap="wrap" align="center">
                             <Sparkles size={16} color="#fbbf24" aria-hidden="true" />
                             <Text size="sm" fw={700}>
-                              AI-підсумок від Gemini
+                              Головне від AI
                             </Text>
                             <Badge size="xs" variant="light" color="gray">
                               {formatModelLabel(
@@ -956,16 +967,16 @@ export function ContentAnalyzerView({
                             </Badge>
                             {scopeAiAnalysis?.fallbackUsed && (
                               <span className="obsidian-ai-fallback-pill">
-                                Резервна модель
+                                Інша модель
                               </span>
                             )}
                           </Group>
                           <Text size="xs" c="dimmed" mt={2}>
                             {scopeAiAnalysis
                               ? (scopeAiAnalysis.result.reviewedVideosCount ?? 0) > 0
-                                ? `Оновлено ${formatDateTime(scopeAiAnalysis.createdAt)} · переглянуто ${String(scopeAiAnalysis.result.reviewedVideosCount)} відео (${String(scopeAiAnalysis.result.reviewedHitsCount ?? 0)} зальоти + ${String(scopeAiAnalysis.result.reviewedUnderperformCount ?? 0)} слабших)`
-                                : `Оновлено ${formatDateTime(scopeAiAnalysis.createdAt)} · зріз із ${formatNumber(scopeAiAnalysis.videoCount)} відео`
-                              : 'Натисніть кнопку праворуч — Gemini реально перегляне ваші зальоти й слабкі відео (про що там говориться, хук 0–3 сек, подача) та збере головні висновки.'}
+                                ? `Оновлено ${formatDateTime(scopeAiAnalysis.createdAt)} · AI переглянув ${String(scopeAiAnalysis.result.reviewedVideosCount)} відео (${String(scopeAiAnalysis.result.reviewedHitsCount ?? 0)} сильних + ${String(scopeAiAnalysis.result.reviewedUnderperformCount ?? 0)} слабших)`
+                                : `Оновлено ${formatDateTime(scopeAiAnalysis.createdAt)} · з ${formatNumber(scopeAiAnalysis.videoCount)} відео`
+                              : 'AI подивиться 3 найсильніших і 2 слабших відео, порівняє їхній зміст і підкаже, що знімати далі.'}
                           </Text>
                         </div>
 
@@ -1054,6 +1065,20 @@ export function ContentAnalyzerView({
                         </div>
                       )}
 
+                      {scopeStopNotice && (
+                        <Alert
+                          color="gray"
+                          variant="light"
+                          radius="md"
+                          p="xs"
+                          withCloseButton
+                          closeButtonLabel="Закрити повідомлення"
+                          onClose={() => setScopeStopNotice(null)}
+                        >
+                          <Text size="xs">{scopeStopNotice}</Text>
+                        </Alert>
+                      )}
+
                       {scopeAiError && (
                         <Alert color="orange" variant="light" radius="md" p="xs">
                           <Text size="xs">{scopeAiError}</Text>
@@ -1078,8 +1103,8 @@ export function ContentAnalyzerView({
                             }}
                             data={[
                               { value: 'verdict', label: 'Головне' },
-                              { value: 'works', label: 'Що залітає' },
-                              { value: 'fails', label: 'Що зливає' },
+                              { value: 'works', label: 'Що працює' },
+                              { value: 'fails', label: 'Що не заходить' },
                               {
                                 value: 'ideas',
                                 label: `Ідеї (${String(scopeAiAnalysis.result.nextIdeas.length)})`,
@@ -1091,7 +1116,7 @@ export function ContentAnalyzerView({
                             <Stack gap="sm">
                               <div className="obsidian-ai-subbox">
                                 <Text size="xs" fw={700} c="dimmed">
-                                  Вердикт по зрізу
+                                  Короткий висновок
                                 </Text>
                                 <Text size="sm" lh={1.6}>
                                   {scopeAiAnalysis.result.verdict}
@@ -1100,7 +1125,7 @@ export function ContentAnalyzerView({
 
                               <div className="obsidian-ai-subbox">
                                 <Text size="xs" fw={700} style={{ color: '#fbbf24' }}>
-                                  План дій на цей тиждень
+                                  Що зробити цього тижня
                                 </Text>
                                 <Stack gap={8}>
                                   {scopeAiAnalysis.result.actionPlan.map((step, idx) => (
@@ -1162,7 +1187,7 @@ export function ContentAnalyzerView({
                                       </Text>
                                     </div>
 
-                                    <Tooltip label="Скопіювати заголовок">
+                                    <Tooltip label="Скопіювати ідею">
                                       <ActionIcon
                                         type="button"
                                         size="sm"
@@ -1190,8 +1215,7 @@ export function ContentAnalyzerView({
                   (scopeAiAnalysis ? (
                     <details className="yt-info-details">
                       <summary>
-                        Швидкі математичні факти по відео (без AI ·{' '}
-                        {report.autoInsights.length})
+                        Факти по цифрах ({report.autoInsights.length})
                       </summary>
                       <div className="obsidian-auto-insights-grid" style={{ marginTop: 8 }}>
                         {report.autoInsights.map((insight) => (
@@ -1219,7 +1243,7 @@ export function ContentAnalyzerView({
                       <Group gap={6}>
                         <CheckCircle2 size={15} color="#34d399" aria-hidden="true" />
                         <Text size="sm" fw={600}>
-                          Швидкі авто-висновки по ваших відео
+                          Факти по цифрах
                         </Text>
                       </Group>
 
@@ -1256,7 +1280,7 @@ export function ContentAnalyzerView({
                       <Group gap={6}>
                         <Tag size={14} color="#fbbf24" aria-hidden="true" />
                         <Text size="sm" fw={600}>
-                          Ефективність ваших тегів
+                          Як працюють ваші теги
                         </Text>
                       </Group>
                       {selectedTagFilter && (
@@ -1300,7 +1324,7 @@ export function ContentAnalyzerView({
                             </Group>
                             <Group gap={12} wrap="nowrap" className="tabular-nums">
                               <Text size="xs" c="dimmed">
-                                мед. {formatCompactNumber(stat.medianViews)}
+                                зазвичай {formatCompactNumber(stat.medianViews)}
                               </Text>
                               <Text
                                 size="xs"
@@ -1315,7 +1339,7 @@ export function ContentAnalyzerView({
                                 {formatOutlierMultiplier(stat.averageOutlierScore)}
                               </Text>
                               <Text size="xs" c="dimmed">
-                                {stat.hitRatePercent}% зал.
+                                {stat.hitRatePercent}% хітів
                               </Text>
                             </Group>
                           </button>
@@ -1331,9 +1355,9 @@ export function ContentAnalyzerView({
               {(
                 [
                   ['all', `Усі (${String(summary.totalVideos)})`],
-                  ['hit', `Зальоти (${String(summary.hitCount)})`],
-                  ['underperform', `Просіли (${String(summary.underperformCount)})`],
-                  ['favorite', `Колекція ★ (${String(summary.favoriteCount)})`],
+                  ['hit', `Хіти (${String(summary.hitCount)})`],
+                  ['underperform', `Слабкі (${String(summary.underperformCount)})`],
+                  ['favorite', `Обрані ★ (${String(summary.favoriteCount)})`],
                   ['annotated', `З нотатками (${String(summary.annotatedCount)})`],
                 ] as const
               ).map(([key, label]) => (
@@ -1384,9 +1408,9 @@ export function ContentAnalyzerView({
                   }
                 }}
                 data={[
-                  { value: 'outlier', label: 'За індексом зальоту' },
-                  { value: 'views', label: 'За переглядами' },
-                  { value: 'date', label: 'За датою публікації' },
+                  { value: 'outlier', label: 'Спочатку найкращі' },
+                  { value: 'views', label: 'Найбільше переглядів' },
+                  { value: 'date', label: 'Найновіші' },
                 ]}
               />
             </Group>
@@ -1410,13 +1434,13 @@ export function ContentAnalyzerView({
               >
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th style={{ width: 88 }}>Індекс</Table.Th>
-                    <Table.Th>Відео, канал і ваші теги</Table.Th>
+                    <Table.Th style={{ width: 88 }}>Сила</Table.Th>
+                    <Table.Th>Відео</Table.Th>
                     <Table.Th ta="right" style={{ width: 130 }}>
                       Перегляди
                     </Table.Th>
                     <Table.Th ta="right" style={{ width: 155 }}>
-                      База знань
+                      Дії
                     </Table.Th>
                   </Table.Tr>
                 </Table.Thead>
@@ -1434,7 +1458,7 @@ export function ContentAnalyzerView({
                       <Table.Tr key={`${String(item.accountId)}-${item.videoKey}`}>
                         <Table.Td className="tabular-nums">
                           <Tooltip
-                            label={`У цьому каналі медіана — ${formatNumber(item.channelMedianViews)} перегл.`}
+                            label={`Зазвичай на цьому каналі — ${formatNumber(item.channelMedianViews)} перегл.`}
                           >
                             <span
                               className={`obsidian-outlier-badge ${
@@ -1511,7 +1535,7 @@ export function ContentAnalyzerView({
                             {formatNumber(item.views)}
                           </Text>
                           <Text size="xs" c="dimmed">
-                            мед. {formatCompactNumber(item.channelMedianViews)}
+                            норма {formatCompactNumber(item.channelMedianViews)}
                           </Text>
                         </Table.Td>
 
@@ -1661,7 +1685,7 @@ export function ContentAnalyzerView({
 
                     <div className="obsidian-ai-subbox">
                       <Text size="xs" fw={700} style={{ color: '#fbbf24' }}>
-                        Перші 0–3 секунди (Хук)
+                        Перші 3 секунди
                       </Text>
                       <Text size="xs" lh={1.5}>
                         {videoAiAnalysis.result.hookFirst3Sec}
@@ -1671,7 +1695,7 @@ export function ContentAnalyzerView({
                     <div className="obsidian-ai-two-col">
                       <div className="obsidian-ai-subbox">
                         <Text size="xs" fw={700}>
-                          Байт / тригер
+                          Що чіпляє глядача
                         </Text>
                         <Text size="xs" lh={1.5}>
                           {videoAiAnalysis.result.baitTrigger}
@@ -1679,7 +1703,7 @@ export function ContentAnalyzerView({
                       </div>
                       <div className="obsidian-ai-subbox">
                         <Text size="xs" fw={700}>
-                          Що тримає утримання
+                          Чому додивляються
                         </Text>
                         <Text size="xs" lh={1.5}>
                           {videoAiAnalysis.result.retentionNotes}
@@ -1690,7 +1714,7 @@ export function ContentAnalyzerView({
                     <div className="obsidian-ai-two-col">
                       <div className="obsidian-ai-subbox">
                         <Text size="xs" fw={700} style={{ color: '#f87171' }}>
-                          Слабке місце / що покращити
+                          Що заважає росту
                         </Text>
                         <Text size="xs" lh={1.5}>
                           {videoAiAnalysis.result.weakSpot}
@@ -1698,7 +1722,7 @@ export function ContentAnalyzerView({
                       </div>
                       <div className="obsidian-ai-subbox">
                         <Text size="xs" fw={700} style={{ color: 'var(--obsidian-positive)' }}>
-                          Як повторити цей формат
+                          Як повторити успіх
                         </Text>
                         <Text size="xs" lh={1.5}>
                           {videoAiAnalysis.result.howToRepeat}

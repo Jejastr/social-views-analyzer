@@ -16,7 +16,7 @@ function normalizeDedupTitle(title: string | null): string | null {
 
 export function selectVideosForScopeReview(
   items: readonly AnalyzedVideoItem[],
-  maxHits = 4,
+  maxHits = 3,
   maxUnderperform = 2,
 ): ScopeVideoSelection {
   const candidates = items.filter(
@@ -24,6 +24,16 @@ export function selectVideosForScopeReview(
   );
   if (candidates.length === 0) {
     return { hits: [], underperformers: [], ordered: [] };
+  }
+
+  const hitTitleKeys = new Set<string>();
+  for (const item of items) {
+    if (item.tier === 'hit') {
+      const key = normalizeDedupTitle(item.title);
+      if (key !== null) {
+        hitTitleKeys.add(key);
+      }
+    }
   }
 
   const seenIds = new Set<string>();
@@ -59,17 +69,45 @@ export function selectVideosForScopeReview(
     }
   }
 
-  const underperformers: AnalyzedVideoItem[] = [];
-  const weakest = [...candidates].sort(
-    (a, b) => a.outlierScore - b.outlierScore || a.views - b.views,
-  );
+  const hitAccountIds = new Set(hits.map((h) => h.accountId));
+  const isNotHitCopy = (item: AnalyzedVideoItem): boolean => {
+    const key = normalizeDedupTitle(item.title);
+    return key === null || !hitTitleKeys.has(key);
+  };
+  const byWeakest = (a: AnalyzedVideoItem, b: AnalyzedVideoItem): number =>
+    a.outlierScore - b.outlierScore || a.views - b.views;
 
-  for (const item of weakest) {
+  const tier1 = candidates
+    .filter((item) => {
+      if (!hitAccountIds.has(item.accountId) || !isNotHitCopy(item)) {
+        return false;
+      }
+      const minFairViews = Math.min(
+        30,
+        Math.max(10, Math.floor(item.channelMedianViews * 0.05)),
+      );
+      return item.views >= minFairViews;
+    })
+    .sort(byWeakest);
+
+  const tier2 = candidates
+    .filter((item) => item.views > 0 && isNotHitCopy(item))
+    .sort(byWeakest);
+
+  const tier3 = [...candidates].sort(byWeakest);
+
+  const underperformers: AnalyzedVideoItem[] = [];
+  for (const pool of [tier1, tier2, tier3]) {
+    for (const item of pool) {
+      if (underperformers.length >= maxUnderperform) {
+        break;
+      }
+      if (tryPick(item)) {
+        underperformers.push(item);
+      }
+    }
     if (underperformers.length >= maxUnderperform) {
       break;
-    }
-    if (tryPick(item)) {
-      underperformers.push(item);
     }
   }
 
