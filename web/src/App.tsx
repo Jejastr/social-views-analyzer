@@ -50,7 +50,12 @@ import {
 import { AccountCard, type CardFallbackNotice } from './components/AccountCard';
 import { AccountFormDialog } from './components/AccountFormDialog';
 import { AccountsTableView } from './components/AccountsTableView';
-import { DashboardHeader, type ViewMode } from './components/DashboardHeader';
+import { ContentAnalyzerView } from './components/ContentAnalyzerView';
+import {
+  DashboardHeader,
+  type AppRoute,
+  type ViewMode,
+} from './components/DashboardHeader';
 import { FallbackPasteDialog } from './components/FallbackPasteDialog';
 import { FolderFormModal } from './components/FolderFormModal';
 import {
@@ -163,7 +168,14 @@ function readInitialSidebarCollapsed(): boolean {
   }
 }
 
+function readInitialRoute(): AppRoute {
+  return window.location.pathname.startsWith('/analyzer')
+    ? 'analyzer'
+    : 'dashboard';
+}
+
 export function App() {
+  const [activeRoute, setActiveRoute] = useState<AppRoute>(readInitialRoute);
   const quickProjectListId = useId();
   const [navOpened, { toggle: toggleNav, close: closeNav }] = useDisclosure();
   const isMobile = useMediaQuery('(max-width: 48em)') ?? false;
@@ -1016,6 +1028,22 @@ export function App() {
   }, [sidebarCollapsed]);
 
   useEffect(() => {
+    const handlePopState = (): void => {
+      setActiveRoute(readInitialRoute());
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigateToRoute = useCallback((route: AppRoute) => {
+    const targetPath = route === 'analyzer' ? '/analyzer' : '/';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+    }
+    setActiveRoute(route);
+  }, []);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (
         !(event.ctrlKey || event.metaKey) ||
@@ -1135,6 +1163,8 @@ export function App() {
     >
       <AppShell.Header>
         <DashboardHeader
+          activeRoute={activeRoute}
+          onNavigateRoute={navigateToRoute}
           navOpened={navOpened}
           onToggleNav={toggleNav}
           sidebarCollapsed={effectiveSidebarCollapsed}
@@ -1183,6 +1213,20 @@ export function App() {
       </AppShell.Navbar>
 
       <AppShell.Main>
+        {activeRoute === 'analyzer' ? (
+          <ContentAnalyzerView
+            activeFilter={activeFilter}
+            sectionTitle={sectionTitle}
+            folderScopedAccounts={folderScopedAccounts}
+            datePreset={dashboardDatePreset}
+            fromDate={dashboardFromDate}
+            toDate={dashboardToDate}
+            onChangeDatePreset={setDashboardDatePreset}
+            onChangeFromDate={setDashboardFromDate}
+            onChangeToDate={setDashboardToDate}
+            refreshTrigger={drawerRefreshTrigger}
+          />
+        ) : (
         <Stack gap={14} maw={1080} mx="auto">
           {/* Collapsible Obsidian Arc Capsule URL Bar (Progressive Disclosure) */}
           <Collapse expanded={showAddBar}>
@@ -1566,6 +1610,7 @@ export function App() {
             </>
           )}
         </Stack>
+        )}
       </AppShell.Main>
 
       <FolderFormModal
@@ -1627,6 +1672,7 @@ export function App() {
         onBackupRestored={(msg) => {
           setActiveFilter({ kind: 'all' });
           setStatusMessage(msg);
+          setDrawerRefreshTrigger((n) => n + 1);
           void loadDashboard();
         }}
       />

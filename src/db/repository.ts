@@ -7,6 +7,12 @@ import {
   calculateMetricsDiff,
   detectPlatformFromUrl,
 } from '../core/calculateMetrics.js';
+import {
+  analyzeAccountVideoSets,
+  buildAnnotationLookupKey,
+  normalizeTags,
+  type AccountVideoSetInput,
+} from '../core/contentAnalyzer.js';
 import { extractIsoCalendarDate, normalizeDateRange } from '../core/dateUtils.js';
 import {
   FOLDER_COLORS,
@@ -17,6 +23,7 @@ import {
   type BackupPayload,
   type BackupRestoreSummary,
   type BackupSnapshotEntry,
+  type ContentAnalyzerResponse,
   type CreateAccountInput,
   type CreateFolderInput,
   type CreateSnapshotInput,
@@ -31,6 +38,8 @@ import {
   type StoredVideoRecord,
   type UpdateAccountInput,
   type UpdateFolderInput,
+  type UpsertVideoAnnotationInput,
+  type VideoAnnotationRecord,
 } from '../core/types.js';
 import { initializeSchema } from './schema.js';
 
@@ -76,6 +85,38 @@ interface VideoRow {
   views: number;
   is_pinned: number;
   published_at: string | null;
+}
+
+interface VideoAnnotationRow {
+  account_id: number;
+  video_key: string;
+  tags_json: string;
+  note: string;
+  is_favorite: number;
+  updated_at: string;
+}
+
+function mapAnnotationRow(row: VideoAnnotationRow): VideoAnnotationRecord {
+  let parsedTags: string[] = [];
+  try {
+    const raw: unknown = JSON.parse(row.tags_json);
+    if (Array.isArray(raw)) {
+      parsedTags = normalizeTags(
+        raw.filter((item): item is string => typeof item === 'string'),
+      );
+    }
+  } catch {
+    parsedTags = [];
+  }
+
+  return {
+    accountId: Number(row.account_id),
+    videoKey: row.video_key,
+    tags: parsedTags,
+    note: row.note,
+    isFavorite: Number(row.is_favorite) === 1,
+    updatedAt: row.updated_at,
+  };
 }
 
 function isValidPlatform(value: string): value is Platform {
@@ -759,6 +800,7 @@ export class AnalyticsRepository {
       folders,
       accounts,
       snapshots,
+      annotations: this.listVideoAnnotations(),
     };
   }
 
@@ -817,8 +859,20 @@ export class AnalyticsRepository {
       }
     }
 
+    const annotations = payload.annotations ?? [];
+    for (const ann of annotations) {
+      if (
+        !accountIds.has(ann.accountId) ||
+        typeof ann.videoKey !== 'string' ||
+        ann.videoKey.trim().length === 0
+      ) {
+        throw new Error('Некоректні нотатки відео у резервній копії.');
+      }
+    }
+
     this.db.exec('BEGIN IMMEDIATE;');
     try {
+      this.db.exec('DELETE FROM video_annotations;');
       this.db.exec('DELETE FROM videos;');
       this.db.exec('DELETE FROM snapshots;');
       this.db.exec('DELETE FROM accounts;');
@@ -901,6 +955,23 @@ export class AnalyticsRepository {
         }
       }
 
+      const insertAnnotationStmt = this.db.prepare(`
+        INSERT INTO video_annotations (
+          account_id, video_key, tags_json, note, is_favorite, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?)
+      `);
+      for (const ann of annotations) {
+        insertAnnotationStmt.run(
+          ann.accountId,
+          ann.videoKey.trim(),
+          JSON.stringify(normalizeTags(ann.tags)),
+          ann.note.trim().slice(0, 500),
+          ann.isFavorite ? 1 : 0,
+          ann.updatedAt,
+        );
+      }
+
       this.db.exec('COMMIT;');
     } catch (error) {
       this.db.exec('ROLLBACK;');
@@ -913,5 +984,159 @@ export class AnalyticsRepository {
       snapshotsCount: payload.snapshots.length,
       videosCount,
     };
+  }
+
+  public listVideoAnnotations(accountId?: number): VideoAnnotationRecord[] {
+    if (accountId !== undefined) {
+      const stmt = this.db.prepare(`
+        SELECT account_id, video_key, tags_json, note, is_favorite, updated_at
+        FROM video_annotations
+        WHERE account_id = ?
+        ORDER BY updated_at DESC
+      `);
+      const rows = stmt.all(accountId) as unknown as VideoAnnotationRow[];
+      return rows.map(mapAnnotationRow);
+    }
+
+    const stmt = this.db.prepare(`
+      SELECT account_id, video_key, tags_json, note, is_favorite, updated_at
+      FROM video_annotations
+      ORDER BY account_id ASC, updated_at DESC
+    `);
+    const rows = stmt.all() as unknown as VideoAnnotationRow[];
+    return rows.map(mapAnnotationRow);
+  }
+
+  public upsertVideoAnnotation(
+    input: UpsertVideoAnnotationInput,
+  ): VideoAnnotationRecord {
+    const account = this.getAccountById(input.accountId);
+    if (account === null) {
+      throw new Error(`Account with id ${String(input.accountId)} does not exist.`);
+    }
+
+    const videoKey = input.videoKey.trim();
+    if (videoKey.length === 0) {
+      throw new Error('Video key must not be empty.');
+    }
+
+    const tags = normalizeTags(input.tags);
+    const note = input.note.trim().slice(0, 500);
+    const isFavorite = input.isFavorite === true;
+    const now = new Date().toISOString();
+
+    if (tags.length === 0 && note.length === 0 && !isFavorite) {
+      this.db
+        .prepare('DELETE FROM video_annotations WHERE account_id = ? AND video_key = ?')
+        .run(input.accountId, videoKey);
+      return {
+        accountId: input.accountId,
+        videoKey,
+        tags: [],
+        note: '',
+        isFavorite: false,
+        updatedAt: now,
+      };
+    }
+
+    this.db
+      .prepare(`
+        INSERT INTO video_annotations (
+          account_id, video_key, tags_json, note, is_favorite, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(account_id, video_key) DO UPDATE SET
+          tags_json = excluded.tags_json,
+          note = excluded.note,
+          is_favorite = excluded.is_favorite,
+          updated_at = excluded.updated_at
+      `)
+      .run(
+        input.accountId,
+        videoKey,
+        JSON.stringify(tags),
+        note,
+        isFavorite ? 1 : 0,
+        now,
+      );
+
+    return {
+      accountId: input.accountId,
+      videoKey,
+      tags,
+      note,
+      isFavorite,
+      updatedAt: now,
+    };
+  }
+
+  public getContentAnalyzerReport(options?: {
+    from?: string;
+    to?: string;
+    folderId?: number | 'unassigned';
+    accountId?: number;
+    platform?: Platform;
+  }): ContentAnalyzerResponse {
+    const range = normalizeDateRange(options?.from, options?.to);
+    const isPeriodFiltered = range.from !== null || range.to !== null;
+
+    const allAccounts = this.listAccounts();
+    const scopedAccounts = allAccounts.filter((acc) => {
+      if (options?.folderId === 'unassigned') {
+        if (acc.folderId !== null) {
+          return false;
+        }
+      } else if (typeof options?.folderId === 'number') {
+        if (acc.folderId !== options.folderId) {
+          return false;
+        }
+      }
+      if (options?.accountId !== undefined && acc.id !== options.accountId) {
+        return false;
+      }
+      if (options?.platform !== undefined && acc.platform !== options.platform) {
+        return false;
+      }
+      return true;
+    });
+
+    let undatedVideoCount = 0;
+    const accountSets: AccountVideoSetInput[] = [];
+
+    for (const account of scopedAccounts) {
+      const latest = this.listSnapshotsByAccount(account.id, 1)[0];
+      if (!latest) {
+        continue;
+      }
+      const rawVideos = this.getSnapshotVideos(latest.id);
+      if (!isPeriodFiltered) {
+        accountSets.push({ account, videos: rawVideos });
+        continue;
+      }
+
+      const filteredVideos = rawVideos.filter((video) => {
+        const calDate = extractIsoCalendarDate(video.publishedAt);
+        if (calDate === null) {
+          undatedVideoCount += 1;
+          return false;
+        }
+        if (range.from !== null && calDate < range.from) {
+          return false;
+        }
+        if (range.to !== null && calDate > range.to) {
+          return false;
+        }
+        return true;
+      });
+      accountSets.push({ account, videos: filteredVideos });
+    }
+
+    const annotations = this.listVideoAnnotations();
+    const annotationMap = new Map<string, VideoAnnotationRecord>();
+    for (const ann of annotations) {
+      annotationMap.set(buildAnnotationLookupKey(ann.accountId, ann.videoKey), ann);
+    }
+
+    return analyzeAccountVideoSets(accountSets, annotationMap, undatedVideoCount);
   }
 }

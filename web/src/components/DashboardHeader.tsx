@@ -15,13 +15,18 @@ import {
   PanelLeftOpen,
   Plus,
   RefreshCw,
+  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
+import type { MouseEvent } from 'react';
 
 export type ViewMode = 'table' | 'cards';
+export type AppRoute = 'dashboard' | 'analyzer';
 
 export interface DashboardHeaderProps {
+  activeRoute: AppRoute;
+  onNavigateRoute: (route: AppRoute) => void;
   navOpened: boolean;
   onToggleNav: () => void;
   sidebarCollapsed: boolean;
@@ -37,6 +42,8 @@ export interface DashboardHeaderProps {
 }
 
 export function DashboardHeader({
+  activeRoute,
+  onNavigateRoute,
   navOpened,
   onToggleNav,
   sidebarCollapsed,
@@ -57,6 +64,23 @@ export function DashboardHeader({
 
   const handleToggleTheme = (): void => {
     setColorScheme(computedColorScheme === 'dark' ? 'light' : 'dark');
+  };
+
+  const handleRouteLinkClick = (
+    event: MouseEvent<HTMLAnchorElement>,
+    route: AppRoute,
+  ): void => {
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    onNavigateRoute(route);
   };
 
   return (
@@ -118,31 +142,57 @@ export function DashboardHeader({
       </Group>
 
       <Group gap="xs" wrap="nowrap">
-        <button
-          type="button"
-          className="obsidian-header-add-btn"
-          aria-expanded={isAddBarOpen}
-          onClick={onToggleAddBar}
-        >
-          {isAddBarOpen ? (
-            <X size={13} aria-hidden="true" />
-          ) : (
-            <Plus size={13} aria-hidden="true" />
-          )}
-          <span>{isAddBarOpen ? 'Сховати' : 'Додати сторінку'}</span>
-        </button>
-
-        {hasAccountsInScope && (
-          <Button
-            variant="subtle"
-            color="gray"
-            size="xs"
-            leftSection={<RefreshCw size={14} />}
-            onClick={onRefreshScope}
-            loading={isBusy}
+        <nav className="obsidian-route-tabs" aria-label="Розділи програми">
+          <a
+            href="/"
+            className={`obsidian-route-tab ${activeRoute === 'dashboard' ? 'is-active' : ''}`}
+            aria-current={activeRoute === 'dashboard' ? 'page' : undefined}
+            onClick={(e) => handleRouteLinkClick(e, 'dashboard')}
           >
-            Оновити все
-          </Button>
+            <BarChart3 size={13} aria-hidden="true" />
+            <span>Перегляди</span>
+          </a>
+          <a
+            href="/analyzer"
+            title="Аналізатор зальотів та база тегів (Ctrl+клік — у новій вкладці)"
+            className={`obsidian-route-tab ${activeRoute === 'analyzer' ? 'is-active' : ''}`}
+            aria-current={activeRoute === 'analyzer' ? 'page' : undefined}
+            onClick={(e) => handleRouteLinkClick(e, 'analyzer')}
+          >
+            <Sparkles size={13} aria-hidden="true" />
+            <span>Аналізатор</span>
+          </a>
+        </nav>
+
+        {activeRoute === 'dashboard' && (
+          <>
+            <button
+              type="button"
+              className="obsidian-header-add-btn"
+              aria-expanded={isAddBarOpen}
+              onClick={onToggleAddBar}
+            >
+              {isAddBarOpen ? (
+                <X size={13} aria-hidden="true" />
+              ) : (
+                <Plus size={13} aria-hidden="true" />
+              )}
+              <span>{isAddBarOpen ? 'Сховати' : 'Додати сторінку'}</span>
+            </button>
+
+            {hasAccountsInScope && (
+              <Button
+                variant="subtle"
+                color="gray"
+                size="xs"
+                leftSection={<RefreshCw size={14} />}
+                onClick={onRefreshScope}
+                loading={isBusy}
+              >
+                Оновити все
+              </Button>
+            )}
+          </>
         )}
 
         <Tooltip

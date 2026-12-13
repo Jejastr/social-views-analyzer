@@ -4,6 +4,7 @@ import type {
   AutoScanResponse,
   BackupPayload,
   BackupRestoreSummary,
+  ContentAnalyzerResponse,
   DashboardDateRange,
   DashboardSummary,
   FallbackScanResponse,
@@ -15,6 +16,8 @@ import type {
   Platform,
   SnapshotRecord,
   StoredVideoRecord,
+  UpsertVideoAnnotationInput,
+  VideoAnnotationRecord,
   YtDlpToolStatus,
 } from './types';
 
@@ -256,5 +259,43 @@ export function restoreBackupData(
   return requestJson<BackupRestoreSummary>('/api/backup/restore', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export function fetchContentAnalyzer(params?: {
+  from?: string;
+  to?: string;
+  folderId?: number | 'unassigned';
+  accountId?: number;
+  platform?: Platform;
+}): Promise<ContentAnalyzerResponse> {
+  const searchParams = new URLSearchParams();
+  if (params?.from) {
+    searchParams.set('from', params.from);
+  }
+  if (params?.to) {
+    searchParams.set('to', params.to);
+  }
+  if (params?.folderId !== undefined) {
+    searchParams.set('folderId', String(params.folderId));
+  }
+  if (params?.accountId !== undefined) {
+    searchParams.set('accountId', String(params.accountId));
+  }
+  if (params?.platform) {
+    searchParams.set('platform', params.platform);
+  }
+  const query = searchParams.toString();
+  return requestJson<ContentAnalyzerResponse>(
+    query ? `/api/analyzer?${query}` : '/api/analyzer',
+  );
+}
+
+export function saveVideoAnnotation(
+  input: UpsertVideoAnnotationInput,
+): Promise<VideoAnnotationRecord> {
+  return requestJson<VideoAnnotationRecord>('/api/analyzer/annotations', {
+    method: 'PUT',
+    body: JSON.stringify(input),
   });
 }
