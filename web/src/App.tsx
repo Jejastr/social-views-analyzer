@@ -1582,6 +1582,9 @@ export function App() {
               sectionTitle={sectionTitle}
               periodLabelUk={resolvedPeriod.periodLabelUk}
               accounts={visibleAccounts}
+              platformAccounts={folderScopedAccounts}
+              selectedPlatform={selectedPlatform}
+              onSelectPlatform={setSelectedPlatform}
               folders={foldersList}
               totalViews={scopedMetrics.totalViews}
               videoCount={scopedMetrics.videoCount}

@@ -24,6 +24,9 @@ export interface GlobalStatsBarProps {
   sectionTitle: string;
   periodLabelUk?: string | null;
   accounts: readonly AccountOverview[];
+  platformAccounts?: readonly AccountOverview[];
+  selectedPlatform?: Platform | 'all';
+  onSelectPlatform?: (platform: Platform | 'all') => void;
   folders: readonly Folder[];
   totalViews: number;
   videoCount: number;
@@ -54,6 +57,9 @@ export function GlobalStatsBar({
   sectionTitle,
   periodLabelUk,
   accounts,
+  platformAccounts,
+  selectedPlatform = 'all',
+  onSelectPlatform,
   folders,
   totalViews,
   videoCount,
@@ -88,6 +94,7 @@ export function GlobalStatsBar({
   }, [accounts]);
 
   const platformShares = useMemo<readonly PlatformShareItem[]>(() => {
+    const sourceAccounts = platformAccounts ?? accounts;
     const viewsByPlatform: Record<Platform, number> = {
       youtube: 0,
       tiktok: 0,
@@ -101,23 +108,27 @@ export function GlobalStatsBar({
       facebook: 0,
     };
 
-    for (const item of accounts) {
+    let sourceTotalViews = 0;
+    for (const item of sourceAccounts) {
       countByPlatform[item.account.platform] += 1;
       if (item.latestSnapshot) {
         viewsByPlatform[item.account.platform] += item.latestSnapshot.totalViews;
+        sourceTotalViews += item.latestSnapshot.totalViews;
       }
     }
 
     const activePlatforms = PLATFORM_ORDER.filter((p) =>
-      totalViews > 0 ? viewsByPlatform[p] > 0 : countByPlatform[p] > 0,
+      sourceTotalViews > 0 ? viewsByPlatform[p] > 0 : countByPlatform[p] > 0,
     );
 
     return activePlatforms.map((platform) => {
       const views = viewsByPlatform[platform];
       const percent =
-        totalViews > 0
-          ? Math.round((views / totalViews) * 100)
-          : Math.round((countByPlatform[platform] / Math.max(accountCount, 1)) * 100);
+        sourceTotalViews > 0
+          ? Math.round((views / sourceTotalViews) * 100)
+          : Math.round(
+              (countByPlatform[platform] / Math.max(sourceAccounts.length, 1)) * 100,
+            );
       return {
         platform,
         label: PLATFORM_LABELS[platform],
@@ -126,7 +137,7 @@ export function GlobalStatsBar({
         percent,
       };
     });
-  }, [accounts, totalViews, accountCount]);
+  }, [platformAccounts, accounts]);
 
   const scopedTitle = periodLabelUk
     ? `${sectionTitle} · ${periodLabelUk}`
@@ -216,19 +227,40 @@ export function GlobalStatsBar({
               ))}
             </div>
 
-            <Group gap="md" mt={8} wrap="wrap">
-              {platformShares.map((item) => (
-                <Group key={item.platform} gap={6} wrap="nowrap">
-                  <span
-                    className="color-dot"
-                    style={{ backgroundColor: item.color }}
-                  />
-                  <Text size="xs" c="dimmed" className="tabular-nums">
-                    {item.label} {item.percent}%
-                    {item.views > 0 ? ` (${formatNumber(item.views)})` : ''}
-                  </Text>
-                </Group>
-              ))}
+            <Group gap={onSelectPlatform && platformShares.length > 1 ? 6 : 'md'} mt={8} wrap="wrap">
+              {platformShares.map((item) => {
+                const isInteractive = Boolean(onSelectPlatform) && platformShares.length > 1;
+                const isActive = selectedPlatform === item.platform;
+                const content = (
+                  <>
+                    <span
+                      className="color-dot"
+                      style={{ backgroundColor: item.color }}
+                      aria-hidden="true"
+                    />
+                    <Text size="xs" c={isActive ? undefined : 'dimmed'} fw={isActive ? 600 : 400} className="tabular-nums">
+                      {item.label} {item.percent}%
+                      {item.views > 0 ? ` (${formatNumber(item.views)})` : ''}
+                    </Text>
+                  </>
+                );
+
+                return isInteractive ? (
+                  <button
+                    key={item.platform}
+                    type="button"
+                    className={`obsidian-platform-legend-btn ${isActive ? 'is-active' : ''}`}
+                    aria-pressed={isActive}
+                    onClick={() => onSelectPlatform?.(isActive ? 'all' : item.platform)}
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <Group key={item.platform} gap={6} wrap="nowrap">
+                    {content}
+                  </Group>
+                );
+              })}
             </Group>
           </div>
         )}

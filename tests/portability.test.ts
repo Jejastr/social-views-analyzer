@@ -13,9 +13,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { BackupPayload } from '../src/core/types.js';
 import { AnalyticsRepository } from '../src/db/repository.js';
+import { buildServer } from '../src/server/app.js';
 
-describe('v2.5 Multi-Device Portability & Launchers', () => {
+describe('v2.5 / v2.6 Multi-Device Portability, Launchers & System Info', () => {
   it('validates runtime environment cleanly via scripts/launch.mjs --check-only', () => {
+    const pkgJson = JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as {
+      version: string;
+    };
     const stdout = execFileSync(
       process.execPath,
       [resolve('scripts/launch.mjs'), '--check-only'],
@@ -37,7 +41,7 @@ describe('v2.5 Multi-Device Portability & Launchers', () => {
     expect(status.nodeVersion).toBe(process.versions.node);
     expect(status.port).toBe(3000);
     expect(status.host).toBe('127.0.0.1');
-    expect(status.version).toBe('2.5.0');
+    expect(status.version).toBe(pkgJson.version);
   });
 
   it('creates an atomic WAL-safe portable snapshot excluding node_modules/.git and respects --include-env', () => {
@@ -198,4 +202,67 @@ describe('v2.5 Multi-Device Portability & Launchers', () => {
       rmSync(tempRoot, { recursive: true, force: true });
     }
   });
+
+  it('serves GET /api/system/info and POST /api/backup/portable with a valid ZIP archive', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'sva-portable-api-'));
+    const dbPath = join(tempDir, 'analytics.db');
+    const repo = new AnalyticsRepository(dbPath);
+    const folder = repo.createFolder({ name: 'США', color: 'blue' });
+    const acc = repo.createAccount({
+      name: 'API Test Account',
+      platform: 'youtube',
+      url: 'https://youtube.com/@test',
+      folderId: folder.id,
+    });
+    repo.createSnapshot({
+      accountId: acc.id,
+      source: 'auto',
+      videos: [{ title: 'Short 1', views: 1200 }],
+    });
+
+    const app = await buildServer({
+      repository: repo,
+      dbPath,
+      checkYtDlpFn: async () => ({
+        installed: true,
+        version: '2026.01.01',
+        binaryPath: 'yt-dlp',
+      }),
+    });
+
+    try {
+      const pkgJson = JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as {
+        version: string;
+      };
+      const infoRes = await app.inject({
+        method: 'GET',
+        url: '/api/system/info',
+      });
+      expect(infoRes.statusCode).toBe(200);
+      expect(infoRes.json()).toMatchObject({
+        version: pkgJson.version,
+        foldersCount: 1,
+        accountsCount: 1,
+        snapshotsCount: 1,
+        ytDlpInstalled: true,
+      });
+      expect((infoRes.json() as { dbSizeBytes: number }).dbSizeBytes).toBeGreaterThan(0);
+
+      const zipRes = await app.inject({
+        method: 'POST',
+        url: '/api/backup/portable',
+        payload: { includeEnv: false },
+      });
+      expect(zipRes.statusCode).toBe(200);
+      expect(zipRes.headers['content-type']).toContain('application/zip');
+      expect(zipRes.headers['content-disposition']).toContain(
+        'SocialViewsAnalyzer-Portable-',
+      );
+      expect(zipRes.rawPayload.subarray(0, 2).toString('utf8')).toBe('PK');
+    } finally {
+      await app.close();
+      repo.close();
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  }, 20_000);
 });
