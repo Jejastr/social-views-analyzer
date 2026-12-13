@@ -3,6 +3,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  Divider,
   Group,
   Loader,
   Modal,
@@ -11,24 +12,58 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { KeyRound, Settings } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { Download, KeyRound, Settings, Upload } from 'lucide-react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react';
 
-import { fetchMetaSettings, saveMetaSettings } from '../api';
+import {
+  exportBackupData,
+  fetchMetaSettings,
+  restoreBackupData,
+  saveMetaSettings,
+} from '../api';
+import type { BackupPayload } from '../types';
+import { triggerJsonDownload } from '../utils/browserActions';
 
 export interface MetaSettingsModalProps {
   opened: boolean;
   onClose: () => void;
   onSaved: (message: string) => void;
+  onBackupRestored?: (message: string) => void;
+}
+
+function isValidBackupShape(raw: unknown): raw is BackupPayload {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return false;
+  }
+  const obj = raw as Record<string, unknown>;
+  return (
+    obj.format === 'social-views-analyzer-backup' &&
+    obj.version === 1 &&
+    Array.isArray(obj.folders) &&
+    Array.isArray(obj.accounts) &&
+    Array.isArray(obj.snapshots)
+  );
 }
 
 export function MetaSettingsModal({
   opened,
   onClose,
   onSaved,
+  onBackupRestored,
 }: MetaSettingsModalProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isExportingBackup, setIsExportingBackup] = useState(false);
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+  const [pendingBackup, setPendingBackup] = useState<BackupPayload | null>(null);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
 
   const [hasSavedYtKey, setHasSavedYtKey] = useState(false);
   const [newYtKey, setNewYtKey] = useState('');
@@ -47,6 +82,8 @@ export function MetaSettingsModal({
       return;
     }
     setErrorMessage(null);
+    setPendingBackup(null);
+    setBackupNotice(null);
     setNewYtKey('');
     setClearYtKey(false);
     setNewMetaToken('');
@@ -101,6 +138,86 @@ export function MetaSettingsModal({
     }
   };
 
+  const handleExportBackup = async (): Promise<void> => {
+    setErrorMessage(null);
+    setBackupNotice(null);
+    setIsExportingBackup(true);
+    try {
+      const payload = await exportBackupData();
+      const todayIso = new Date().toISOString().slice(0, 10);
+      triggerJsonDownload(
+        `social-views-backup-${todayIso}.json`,
+        JSON.stringify(payload, null, 2),
+      );
+      setBackupNotice(
+        `Бекап збережено (${String(payload.accounts.length)} стор., ${String(payload.snapshots.length)} підрахунків).`,
+      );
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Не вдалося експортувати резервну копію.',
+      );
+    } finally {
+      setIsExportingBackup(false);
+    }
+  };
+
+  const handleBackupFileSelected = async (
+    event: ChangeEvent<HTMLInputElement>,
+  ): Promise<void> => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) {
+      return;
+    }
+
+    setErrorMessage(null);
+    setBackupNotice(null);
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      if (!isValidBackupShape(parsed)) {
+        setPendingBackup(null);
+        setErrorMessage(
+          'Цей файл не схожий на резервну копію Social Views Analyzer (.json).',
+        );
+        return;
+      }
+      setPendingBackup(parsed);
+    } catch {
+      setPendingBackup(null);
+      setErrorMessage('Не вдалося прочитати JSON-файл резервної копії.');
+    }
+  };
+
+  const handleConfirmRestoreBackup = async (): Promise<void> => {
+    if (!pendingBackup) {
+      return;
+    }
+    setErrorMessage(null);
+    setIsRestoringBackup(true);
+    try {
+      const result = await restoreBackupData(pendingBackup);
+      setPendingBackup(null);
+      const message = `Відновлено з бекапу: ${String(result.foldersCount)} пап., ${String(result.accountsCount)} стор., ${String(result.snapshotsCount)} підрахунків.`;
+      if (onBackupRestored) {
+        onBackupRestored(message);
+      } else {
+        onSaved(message);
+      }
+      onClose();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Не вдалося відновити дані з резервної копії.',
+      );
+    } finally {
+      setIsRestoringBackup(false);
+    }
+  };
+
   return (
     <Modal
       opened={opened}
@@ -126,6 +243,90 @@ export function MetaSettingsModal({
       ) : (
         <form onSubmit={(e) => void handleSubmit(e)}>
           <Stack gap="md">
+            <Stack gap="xs">
+              <Text size="xs" fw={600}>
+                Резервна копія та перенесення на інший ПК
+              </Text>
+              <Text size="xs" c="dimmed">
+                Зберігає всі папки, сторінки, проєкти та історію підрахунків в один
+                файл (без ваших API-ключів).
+              </Text>
+
+              <Group gap="xs" wrap="wrap">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="light"
+                  leftSection={<Download size={14} />}
+                  loading={isExportingBackup}
+                  disabled={isRestoringBackup}
+                  onClick={() => void handleExportBackup()}
+                >
+                  Зберегти бекап
+                </Button>
+
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="default"
+                  leftSection={<Upload size={14} />}
+                  disabled={isExportingBackup || isRestoringBackup}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Відновити з файлу
+                </Button>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  style={{ display: 'none' }}
+                  onChange={(e) => void handleBackupFileSelected(e)}
+                />
+              </Group>
+
+              {backupNotice && (
+                <Text size="xs" c="teal">
+                  {backupNotice}
+                </Text>
+              )}
+
+              {pendingBackup && (
+                <Alert color="orange" variant="light" radius="md" p="xs">
+                  <Stack gap="xs">
+                    <Text size="xs">
+                      У файлі: <b>{pendingBackup.folders.length}</b> пап.,{' '}
+                      <b>{pendingBackup.accounts.length}</b> стор.,{' '}
+                      <b>{pendingBackup.snapshots.length}</b> підрахунків. Поточну базу
+                      буде замінено — продовжити?
+                    </Text>
+                    <Group gap="xs">
+                      <Button
+                        type="button"
+                        size="compact-xs"
+                        color="orange"
+                        loading={isRestoringBackup}
+                        onClick={() => void handleConfirmRestoreBackup()}
+                      >
+                        Підтвердити відновлення
+                      </Button>
+                      <Button
+                        type="button"
+                        size="compact-xs"
+                        variant="default"
+                        disabled={isRestoringBackup}
+                        onClick={() => setPendingBackup(null)}
+                      >
+                        Скасувати
+                      </Button>
+                    </Group>
+                  </Stack>
+                </Alert>
+              )}
+            </Stack>
+
+            <Divider />
+
             <Alert
               color="gray"
               variant="light"

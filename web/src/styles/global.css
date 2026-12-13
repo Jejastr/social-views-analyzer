@@ -1014,3 +1014,37 @@ body {
   opacity: 0.95;
   transform: translate(1px, -1px);
 }
+
+/* v1.7 Global Period Bar & Batch Progress Bar */
+.obsidian-period-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.obsidian-progress-bar-card {
+  background-color: var(--obsidian-card);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.obsidian-progress-track {
+  block-size: 5px;
+  inline-size: 100%;
+  border-radius: 999px;
+  background-color: var(--obsidian-subtle);
+  overflow: hidden;
+}
+
+.obsidian-progress-fill {
+  block-size: 100%;
+  border-radius: 999px;
+  background-color: #fbbf24;
+  transition: width 200ms ease;
+}

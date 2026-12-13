@@ -7,15 +7,20 @@ import {
   calculateMetricsDiff,
   detectPlatformFromUrl,
 } from '../core/calculateMetrics.js';
+import { extractIsoCalendarDate, normalizeDateRange } from '../core/dateUtils.js';
 import {
   FOLDER_COLORS,
   PLATFORMS,
   SNAPSHOT_SOURCES,
   type Account,
   type AccountOverview,
+  type BackupPayload,
+  type BackupRestoreSummary,
+  type BackupSnapshotEntry,
   type CreateAccountInput,
   type CreateFolderInput,
   type CreateSnapshotInput,
+  type DashboardDateRange,
   type DashboardSummary,
   type Folder,
   type FolderColor,
@@ -592,9 +597,64 @@ export class AnalyticsRepository {
     });
   }
 
-  public getDashboardSummary(): DashboardSummary {
-    const overviews = this.listAccountOverviews();
+  public getDashboardSummary(dateRange?: DashboardDateRange): DashboardSummary {
+    const rawOverviews = this.listAccountOverviews();
     const folders = this.listFolders();
+    const range = normalizeDateRange(dateRange?.from, dateRange?.to);
+    const isPeriodFiltered = range.from !== null || range.to !== null;
+
+    let undatedVideoCount = 0;
+    const overviews: AccountOverview[] = isPeriodFiltered
+      ? rawOverviews.map((overview) => {
+          const snap = overview.latestSnapshot;
+          if (snap === null) {
+            return {
+              ...overview,
+              diff: null,
+            };
+          }
+
+          const allVideos = this.getSnapshotVideos(snap.id);
+          const matchedVideos = allVideos.filter((video) => {
+            const calDate = extractIsoCalendarDate(video.publishedAt);
+            if (calDate === null) {
+              undatedVideoCount += 1;
+              return false;
+            }
+            if (range.from !== null && calDate < range.from) {
+              return false;
+            }
+            if (range.to !== null && calDate > range.to) {
+              return false;
+            }
+            return true;
+          });
+
+          const filteredMetrics = calculateMetrics(
+            matchedVideos.map((v) => ({
+              views: v.views,
+              ...(v.title !== null ? { title: v.title } : {}),
+              ...(v.url !== null ? { url: v.url } : {}),
+            })),
+          );
+          return {
+            account: overview.account,
+            latestSnapshot: {
+              id: snap.id,
+              accountId: snap.accountId,
+              source: snap.source,
+              totalViews: filteredMetrics.totalViews,
+              videoCount: filteredMetrics.videoCount,
+              averageViews: filteredMetrics.averageViews,
+              topVideo: filteredMetrics.topVideo,
+              scannedAt: snap.scannedAt,
+            },
+            previousSnapshot: overview.previousSnapshot,
+            diff: null,
+          };
+        })
+      : rawOverviews;
+
     let globalTotalViews = 0;
     let globalVideoCount = 0;
 
@@ -653,6 +713,205 @@ export class AnalyticsRepository {
       globalTotalViews,
       globalVideoCount,
       globalAverageViews,
+      ...(isPeriodFiltered
+        ? {
+            periodFilter: {
+              from: range.from,
+              to: range.to,
+              undatedVideoCount,
+            },
+          }
+        : {}),
+    };
+  }
+
+  public exportBackup(): BackupPayload {
+    const folders = this.listFolders();
+    const accounts = this.listAccounts();
+    const snapshotStmt = this.db.prepare(`
+      SELECT
+        id,
+        account_id,
+        source,
+        total_views,
+        video_count,
+        average_views,
+        top_video_views,
+        top_video_title,
+        top_video_url,
+        scanned_at
+      FROM snapshots
+      ORDER BY id ASC
+    `);
+    const snapshotRows = snapshotStmt.all() as unknown as SnapshotRow[];
+    const snapshots: BackupSnapshotEntry[] = snapshotRows.map((row) => {
+      const snap = mapSnapshotRow(row);
+      return {
+        ...snap,
+        videos: this.getSnapshotVideos(snap.id),
+      };
+    });
+
+    return {
+      format: 'social-views-analyzer-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      folders,
+      accounts,
+      snapshots,
+    };
+  }
+
+  public importBackup(payload: BackupPayload): BackupRestoreSummary {
+    if (
+      payload.format !== 'social-views-analyzer-backup' ||
+      payload.version !== 1
+    ) {
+      throw new Error('Непідтримуваний формат резервної копії.');
+    }
+
+    const folderIds = new Set<number>();
+    for (const folder of payload.folders) {
+      if (!Number.isInteger(folder.id) || folder.id < 1 || folderIds.has(folder.id)) {
+        throw new Error('Некоректний або дубльований ID папки у резервній копії.');
+      }
+      if (folder.name.trim().length === 0 || !isValidFolderColor(folder.color)) {
+        throw new Error('Некоректні дані папки у резервній копії.');
+      }
+      folderIds.add(folder.id);
+    }
+
+    const accountIds = new Set<number>();
+    for (const account of payload.accounts) {
+      if (!Number.isInteger(account.id) || account.id < 1 || accountIds.has(account.id)) {
+        throw new Error('Некоректний або дубльований ID сторінки у резервній копії.');
+      }
+      if (
+        account.name.trim().length === 0 ||
+        account.url.trim().length === 0 ||
+        !isValidPlatform(account.platform)
+      ) {
+        throw new Error('Некоректні дані сторінки у резервній копії.');
+      }
+      if (account.folderId !== null && !folderIds.has(account.folderId)) {
+        throw new Error('У резервній копії знайдено посилання на неіснуючу папку.');
+      }
+      accountIds.add(account.id);
+    }
+
+    const snapshotIds = new Set<number>();
+    let videosCount = 0;
+    for (const snap of payload.snapshots) {
+      if (!Number.isInteger(snap.id) || snap.id < 1 || snapshotIds.has(snap.id)) {
+        throw new Error('Некоректний або дубльований ID підрахунку у резервній копії.');
+      }
+      if (!accountIds.has(snap.accountId) || !isValidSnapshotSource(snap.source)) {
+        throw new Error('Некоректні дані підрахунку у резервній копії.');
+      }
+      snapshotIds.add(snap.id);
+      for (const vid of snap.videos) {
+        if (typeof vid.views !== 'number' || !Number.isFinite(vid.views) || vid.views < 0) {
+          throw new Error('Некоректна кількість переглядів відео у резервній копії.');
+        }
+        videosCount += 1;
+      }
+    }
+
+    this.db.exec('BEGIN IMMEDIATE;');
+    try {
+      this.db.exec('DELETE FROM videos;');
+      this.db.exec('DELETE FROM snapshots;');
+      this.db.exec('DELETE FROM accounts;');
+      this.db.exec('DELETE FROM folders;');
+
+      const insertFolderStmt = this.db.prepare(`
+        INSERT INTO folders (id, name, color, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+      `);
+      for (const folder of payload.folders) {
+        insertFolderStmt.run(
+          folder.id,
+          folder.name.trim(),
+          folder.color,
+          folder.createdAt,
+          folder.updatedAt,
+        );
+      }
+
+      const insertAccountStmt = this.db.prepare(`
+        INSERT INTO accounts (id, name, platform, url, folder_id, project_name, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const account of payload.accounts) {
+        insertAccountStmt.run(
+          account.id,
+          account.name.trim(),
+          account.platform,
+          account.url.trim(),
+          account.folderId,
+          normalizeProjectName(account.projectName),
+          account.createdAt,
+          account.updatedAt,
+        );
+      }
+
+      const insertSnapshotStmt = this.db.prepare(`
+        INSERT INTO snapshots (
+          id, account_id, source, total_views, video_count, average_views,
+          top_video_views, top_video_title, top_video_url, scanned_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      const insertVideoStmt = this.db.prepare(`
+        INSERT INTO videos (
+          snapshot_id, position, external_id, title, url, views, is_pinned, published_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      for (const snap of payload.snapshots) {
+        insertSnapshotStmt.run(
+          snap.id,
+          snap.accountId,
+          snap.source,
+          Math.round(snap.totalViews),
+          Math.round(snap.videoCount),
+          Math.round(snap.averageViews),
+          snap.topVideo ? Math.round(snap.topVideo.views) : null,
+          snap.topVideo?.title ?? null,
+          snap.topVideo?.url ?? null,
+          snap.scannedAt,
+        );
+
+        for (let idx = 0; idx < snap.videos.length; idx += 1) {
+          const vid = snap.videos[idx];
+          if (!vid) {
+            continue;
+          }
+          insertVideoStmt.run(
+            snap.id,
+            Number.isInteger(vid.position) ? vid.position : idx,
+            vid.externalId ?? null,
+            vid.title ?? null,
+            vid.url ?? null,
+            Math.round(vid.views),
+            vid.isPinned ? 1 : 0,
+            vid.publishedAt ?? null,
+          );
+        }
+      }
+
+      this.db.exec('COMMIT;');
+    } catch (error) {
+      this.db.exec('ROLLBACK;');
+      throw error;
+    }
+
+    return {
+      foldersCount: payload.folders.length,
+      accountsCount: payload.accounts.length,
+      snapshotsCount: payload.snapshots.length,
+      videosCount,
     };
   }
 }

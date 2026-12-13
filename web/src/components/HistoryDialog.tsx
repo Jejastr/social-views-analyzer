@@ -46,6 +46,7 @@ import {
   extractIsoCalendarDate,
   filterVideosByDate,
   formatCalendarDateUk,
+  type VideoDateFilter,
   type VideoDatePreset,
 } from '../utils/dateFilter';
 import { buildVideosCsv, sanitizeExportFilename } from '../utils/export';
@@ -62,6 +63,7 @@ export interface HistoryDialogProps {
   account: Account | null;
   isScanning: boolean;
   refreshTrigger: number;
+  initialDateFilter?: VideoDateFilter;
   onAutoScan: (account: Account) => void;
   onSnapshotDeleted?: () => void;
   onClose: () => void;
@@ -88,6 +90,7 @@ export function HistoryDialog({
   account,
   isScanning,
   refreshTrigger,
+  initialDateFilter,
   onAutoScan,
   onSnapshotDeleted,
   onClose,
@@ -160,13 +163,19 @@ export function HistoryDialog({
     if (isOpen) {
       setActiveTab('videos');
       setSearchQuery('');
-      setDatePreset('all');
-      setCustomFromDate('');
-      setCustomToDate('');
+      setDatePreset(initialDateFilter?.preset ?? 'all');
+      setCustomFromDate(initialDateFilter?.fromDate ?? '');
+      setCustomToDate(initialDateFilter?.toDate ?? '');
       setSortColumn('views');
       setSortDirection('descending');
     }
-  }, [isOpen, account?.id]);
+  }, [
+    isOpen,
+    account?.id,
+    initialDateFilter?.preset,
+    initialDateFilter?.fromDate,
+    initialDateFilter?.toDate,
+  ]);
 
   useEffect(() => {
     if (!isOpen || selectedSnapshotId === null) {

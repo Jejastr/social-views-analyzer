@@ -7,13 +7,16 @@ import {
   Loader,
   Modal,
   Select,
+  SegmentedControl,
   SimpleGrid,
   Stack,
   Text,
   TextInput,
+  Tooltip,
 } from '@mantine/core';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import {
+  Calendar,
   CheckCircle2,
   Download,
   Link2,
@@ -77,6 +80,11 @@ import {
   type BookmarkletImportPayload,
 } from './utils/bookmarklet';
 import {
+  resolveDateFilterRange,
+  type VideoDateFilter,
+  type VideoDatePreset,
+} from './utils/dateFilter';
+import {
   deriveAccountNameFromUrl,
   formatNumber,
   PLATFORM_LABELS,
@@ -87,6 +95,22 @@ import {
   normalizeProjectKey,
   type AccountSortBy,
 } from './utils/projects';
+
+const DASHBOARD_DATE_PRESETS: readonly { value: VideoDatePreset; label: string }[] = [
+  { value: 'all', label: 'За весь час' },
+  { value: '7d', label: '7 днів' },
+  { value: '30d', label: '30 днів' },
+  { value: 'thisMonth', label: 'Цей місяць' },
+  { value: 'custom', label: 'Період' },
+];
+
+interface BatchScanProgress {
+  completed: number;
+  total: number;
+  currentName: string;
+  succeeded: number;
+  failed: number;
+}
 
 const EMPTY_SUMMARY: DashboardSummary = {
   accounts: [],
@@ -190,6 +214,15 @@ export function App() {
   const [isBookmarkletModalOpen, setIsBookmarkletModalOpen] = useState(false);
   const [isMetaSettingsOpen, setIsMetaSettingsOpen] = useState(false);
 
+  const [dashboardDatePreset, setDashboardDatePreset] =
+    useState<VideoDatePreset>('all');
+  const [dashboardFromDate, setDashboardFromDate] = useState('');
+  const [dashboardToDate, setDashboardToDate] = useState('');
+  const [batchScanProgress, setBatchScanProgress] =
+    useState<BatchScanProgress | null>(null);
+  const batchCancelRef = useRef(false);
+  const dashboardRequestSeqRef = useRef(0);
+
   const [pendingReelsImport, setPendingReelsImport] =
     useState<BookmarkletImportPayload | null>(null);
   const [needsImportTargetChoice, setNeedsImportTargetChoice] = useState(false);
@@ -198,27 +231,54 @@ export function App() {
   const [isSavingImport, setIsSavingImport] = useState(false);
   const autoImportHandledRef = useRef(false);
 
+  const dashboardDateFilter = useMemo<VideoDateFilter>(
+    () => ({
+      preset: dashboardDatePreset,
+      ...(dashboardFromDate ? { fromDate: dashboardFromDate } : {}),
+      ...(dashboardToDate ? { toDate: dashboardToDate } : {}),
+    }),
+    [dashboardDatePreset, dashboardFromDate, dashboardToDate],
+  );
+
+  const resolvedPeriod = useMemo(
+    () => resolveDateFilterRange(dashboardDateFilter),
+    [dashboardDateFilter],
+  );
+
   const loadDashboard = useCallback(async () => {
+    const reqSeq = ++dashboardRequestSeqRef.current;
     try {
-      const data = await fetchDashboard();
-      setSummary(data);
+      const data = await fetchDashboard({
+        ...(resolvedPeriod.from ? { from: resolvedPeriod.from } : {}),
+        ...(resolvedPeriod.to ? { to: resolvedPeriod.to } : {}),
+      });
+      if (reqSeq === dashboardRequestSeqRef.current) {
+        setSummary(data);
+      }
     } catch (error) {
-      setStatusMessage(
-        error instanceof Error
-          ? error.message
-          : 'Не вдалося завантажити список ваших сторінок.',
-      );
+      if (reqSeq === dashboardRequestSeqRef.current) {
+        setStatusMessage(
+          error instanceof Error
+            ? error.message
+            : 'Не вдалося завантажити список ваших сторінок.',
+        );
+      }
     } finally {
-      setIsInitialLoading(false);
+      if (reqSeq === dashboardRequestSeqRef.current) {
+        setIsInitialLoading(false);
+      }
     }
-  }, []);
+  }, [resolvedPeriod.from, resolvedPeriod.to]);
 
   useEffect(() => {
     void loadDashboard();
+  }, [loadDashboard]);
+
+  useEffect(() => {
     fetchYtDlpStatus()
       .then((res) => setYtDlpInstalled(res.installed))
       .catch(() => setYtDlpInstalled(null));
-  }, [loadDashboard]);
+  }, []);
 
   useEffect(() => {
     if (isAddBarOpen) {
@@ -469,7 +529,10 @@ export function App() {
   }, [visibleAccounts]);
 
   const handleAutoScan = useCallback(
-    async (account: Account) => {
+    async (
+      account: Account,
+      options?: { silentStatus?: boolean },
+    ): Promise<boolean> => {
       setScanningIds((prev) => {
         const next = new Set(prev);
         next.add(account.id);
@@ -483,11 +546,14 @@ export function App() {
 
       try {
         const result = await scanAccountAuto(account.id);
-        setStatusMessage(
-          `«${account.name}»: ${formatNumber(result.snapshot.totalViews)} переглядів (${formatNumber(result.snapshot.videoCount)} відео).`,
-        );
+        if (!options?.silentStatus) {
+          setStatusMessage(
+            `«${account.name}»: ${formatNumber(result.snapshot.totalViews)} переглядів (${formatNumber(result.snapshot.videoCount)} відео).`,
+          );
+        }
         await loadDashboard();
         setDrawerRefreshTrigger((n) => n + 1);
+        return true;
       } catch (error) {
         if (error instanceof ApiRequestError) {
           if (error.code === 'TOOL_MISSING') {
@@ -514,6 +580,7 @@ export function App() {
             },
           }));
         }
+        return false;
       } finally {
         setScanningIds((prev) => {
           const next = new Set(prev);
@@ -525,36 +592,101 @@ export function App() {
     [loadDashboard],
   );
 
-  const handleRecalculateScope = useCallback(async () => {
-    if (visibleAccounts.length === 0) {
-      return;
-    }
-    for (let i = 0; i < visibleAccounts.length; i += 1) {
-      const item = visibleAccounts[i];
-      if (!item) {
-        continue;
+  const runBatchScan = useCallback(
+    async (accounts: readonly Account[]) => {
+      if (accounts.length === 0) {
+        return;
       }
-      if (i > 0) {
-        await new Promise((resolve) => setTimeout(resolve, 700));
+      if (accounts.length === 1) {
+        const single = accounts[0];
+        if (single) {
+          await handleAutoScan(single);
+        }
+        return;
       }
-      await handleAutoScan(item.account);
-    }
-  }, [visibleAccounts, handleAutoScan]);
 
-  const handleScanProject = useCallback(
-    async (projectAccounts: readonly Account[]) => {
-      for (let i = 0; i < projectAccounts.length; i += 1) {
-        const acc = projectAccounts[i];
+      batchCancelRef.current = false;
+      let succeeded = 0;
+      let failed = 0;
+
+      setBatchScanProgress({
+        completed: 0,
+        total: accounts.length,
+        currentName: accounts[0]?.name ?? '',
+        succeeded: 0,
+        failed: 0,
+      });
+
+      for (let i = 0; i < accounts.length; i += 1) {
+        if (batchCancelRef.current) {
+          break;
+        }
+        const acc = accounts[i];
         if (!acc) {
           continue;
         }
+
+        setBatchScanProgress({
+          completed: i,
+          total: accounts.length,
+          currentName: acc.name,
+          succeeded,
+          failed,
+        });
+
         if (i > 0) {
           await new Promise((resolve) => setTimeout(resolve, 700));
+          if (batchCancelRef.current) {
+            break;
+          }
         }
-        await handleAutoScan(acc);
+
+        const ok = await handleAutoScan(acc, { silentStatus: true });
+        if (ok) {
+          succeeded += 1;
+        } else {
+          failed += 1;
+        }
+
+        setBatchScanProgress({
+          completed: i + 1,
+          total: accounts.length,
+          currentName: acc.name,
+          succeeded,
+          failed,
+        });
+      }
+
+      const cancelled = batchCancelRef.current;
+      batchCancelRef.current = false;
+      setBatchScanProgress(null);
+
+      if (cancelled) {
+        setStatusMessage(
+          `Оновлення зупинено: успішно ${String(succeeded)} із ${String(accounts.length)}${
+            failed > 0 ? `, помилок: ${String(failed)}` : ''
+          }.`,
+        );
+      } else {
+        setStatusMessage(
+          `Оновлено ${String(succeeded)} із ${String(accounts.length)} стор.${
+            failed > 0 ? ` (${String(failed)} потребують ручної вставки або уваги)` : ''
+          }.`,
+        );
       }
     },
     [handleAutoScan],
+  );
+
+  const handleRecalculateScope = useCallback(async () => {
+    await runBatchScan(visibleAccounts.map((item) => item.account));
+  }, [visibleAccounts, runBatchScan]);
+
+  const handleScanProject = useCallback(
+    async (projectAccounts: readonly Account[]) => {
+      await runBatchScan(projectAccounts);
+    },
+    [runBatchScan],
   );
 
   const handleInstallYtDlp = useCallback(
@@ -1177,9 +1309,113 @@ export function App() {
             </Alert>
           )}
 
+          {summary.totalAccounts > 0 && (
+            <div className="obsidian-period-bar" aria-label="Період підрахунку переглядів">
+              <Group gap="xs" wrap="wrap" align="center">
+                <Calendar
+                  size={15}
+                  style={{ color: 'var(--obsidian-muted)', flexShrink: 0 }}
+                  aria-hidden="true"
+                />
+                <SegmentedControl
+                  size="xs"
+                  radius="md"
+                  value={dashboardDatePreset}
+                  onChange={(val) => setDashboardDatePreset(val as VideoDatePreset)}
+                  data={[...DASHBOARD_DATE_PRESETS]}
+                />
+
+                {dashboardDatePreset === 'custom' && (
+                  <Group gap={8} wrap="wrap" align="center">
+                    <label className="obsidian-date-field">
+                      <span>від</span>
+                      <input
+                        type="date"
+                        className="obsidian-date-input"
+                        value={dashboardFromDate}
+                        onChange={(e) => setDashboardFromDate(e.currentTarget.value)}
+                      />
+                    </label>
+                    <label className="obsidian-date-field">
+                      <span>до</span>
+                      <input
+                        type="date"
+                        className="obsidian-date-input"
+                        value={dashboardToDate}
+                        onChange={(e) => setDashboardToDate(e.currentTarget.value)}
+                      />
+                    </label>
+                  </Group>
+                )}
+              </Group>
+
+              {summary.periodFilter && summary.periodFilter.undatedVideoCount > 0 && (
+                <Tooltip
+                  label="Щоб врахувати ролики без дати у періоді, натисніть «Оновити все» або перерахуйте сторінку"
+                  multiline
+                  maw={280}
+                >
+                  <Text size="xs" c="dimmed">
+                    Без дати: {formatNumber(summary.periodFilter.undatedVideoCount)} відео
+                  </Text>
+                </Tooltip>
+              )}
+            </div>
+          )}
+
+          {batchScanProgress && (
+            <div
+              className="obsidian-progress-bar-card"
+              role="status"
+              aria-live="polite"
+            >
+              <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+                <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+                  <Loader size={14} color="yellow" />
+                  <Text size="xs" fw={600} truncate>
+                    Оновлюємо «{batchScanProgress.currentName}»
+                  </Text>
+                  <Text size="xs" c="dimmed" className="tabular-nums">
+                    {batchScanProgress.completed} з {batchScanProgress.total}
+                  </Text>
+                </Group>
+
+                <Button
+                  type="button"
+                  size="compact-xs"
+                  variant="default"
+                  onClick={() => {
+                    batchCancelRef.current = true;
+                  }}
+                >
+                  Зупинити
+                </Button>
+              </Group>
+
+              <div className="obsidian-progress-track" aria-hidden="true">
+                <div
+                  className="obsidian-progress-fill"
+                  style={{
+                    width: `${String(
+                      Math.max(
+                        6,
+                        Math.round(
+                          (batchScanProgress.completed /
+                            Math.max(1, batchScanProgress.total)) *
+                            100,
+                        ),
+                      ),
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           {folderScopedAccounts.length > 0 && (
             <GlobalStatsBar
               sectionTitle={sectionTitle}
+              periodLabelUk={resolvedPeriod.periodLabelUk}
               accounts={visibleAccounts}
               folders={foldersList}
               totalViews={scopedMetrics.totalViews}
@@ -1364,6 +1600,7 @@ export function App() {
         account={detailsAccount}
         isScanning={detailsAccount !== null && scanningIds.has(detailsAccount.id)}
         refreshTrigger={drawerRefreshTrigger}
+        initialDateFilter={dashboardDateFilter}
         onAutoScan={(acc) => void handleAutoScan(acc)}
         onSnapshotDeleted={() => void loadDashboard()}
         onClose={() => setDetailsAccount(null)}
@@ -1387,6 +1624,11 @@ export function App() {
         opened={isMetaSettingsOpen}
         onClose={() => setIsMetaSettingsOpen(false)}
         onSaved={(msg) => setStatusMessage(msg)}
+        onBackupRestored={(msg) => {
+          setActiveFilter({ kind: 'all' });
+          setStatusMessage(msg);
+          void loadDashboard();
+        }}
       />
 
       {/* 1-click destination choice when imported Reels profile URL isn't in DB yet */}

@@ -22,6 +22,7 @@ import type { ViewMode } from './DashboardHeader';
 
 export interface GlobalStatsBarProps {
   sectionTitle: string;
+  periodLabelUk?: string | null;
   accounts: readonly AccountOverview[];
   folders: readonly Folder[];
   totalViews: number;
@@ -51,6 +52,7 @@ const PLATFORM_ORDER: readonly Platform[] = [
 
 export function GlobalStatsBar({
   sectionTitle,
+  periodLabelUk,
   accounts,
   folders,
   totalViews,
@@ -126,9 +128,13 @@ export function GlobalStatsBar({
     });
   }, [accounts, totalViews, accountCount]);
 
+  const scopedTitle = periodLabelUk
+    ? `${sectionTitle} · ${periodLabelUk}`
+    : sectionTitle;
+
   const handleCopySummary = async (): Promise<void> => {
     const text = buildSummaryClipboardText({
-      sectionTitle,
+      sectionTitle: scopedTitle,
       accounts,
       totalViews,
       videoCount,
@@ -158,7 +164,7 @@ export function GlobalStatsBar({
 
   const handleExportCsv = (): void => {
     const csv = buildAccountsCsv(accounts, folders);
-    const filename = `${sanitizeExportFilename(sectionTitle)}-підсумок.csv`;
+    const filename = `${sanitizeExportFilename(scopedTitle)}-підсумок.csv`;
     triggerCsvDownload(filename, csv);
   };
 
@@ -167,7 +173,7 @@ export function GlobalStatsBar({
       <div className="obsidian-bento-card">
         <Group justify="space-between" align="center" gap="xs">
           <Text size="xs" c="dimmed" fw={500}>
-            Загальний обсяг · {sectionTitle}
+            Загальний обсяг · {scopedTitle}
           </Text>
           {realTotalDelta !== 0 && (
             <span

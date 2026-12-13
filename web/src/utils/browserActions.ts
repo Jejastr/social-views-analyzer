@@ -11,6 +11,19 @@ export function triggerCsvDownload(filename: string, csvContent: string): void {
   setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
+export function triggerJsonDownload(filename: string, jsonContent: string): void {
+  const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8;' });
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename.endsWith('.json') ? filename : `${filename}.json`;
+  anchor.style.display = 'none';
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 function legacyCopyToClipboard(text: string): boolean {
   const previousFocus =
     document.activeElement instanceof HTMLElement ? document.activeElement : null;
