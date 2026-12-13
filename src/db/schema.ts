@@ -11,6 +11,8 @@ interface PragmaColumnRow {
 export function initializeSchema(db: DatabaseSync): void {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA synchronous = NORMAL;');
+  db.exec('PRAGMA temp_store = MEMORY;');
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS folders (
@@ -117,5 +119,8 @@ export function initializeSchema(db: DatabaseSync): void {
       result_json TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    CREATE INDEX IF NOT EXISTS idx_ai_analyses_kind
+      ON ai_analyses(kind);
   `);
 }

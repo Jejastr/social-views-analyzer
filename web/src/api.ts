@@ -22,6 +22,7 @@ import type {
   UpsertVideoAnnotationInput,
   VideoAiReviewResult,
   VideoAnnotationRecord,
+  ViralPlaybookResult,
   YtDlpToolStatus,
 } from './types';
 
@@ -60,7 +61,10 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
         ...(init?.headers ?? {}),
       },
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw error;
+    }
     throw new ApiRequestError(0, {
       code: 'NETWORK_ERROR',
       userMessageUk:
@@ -269,13 +273,16 @@ export function restoreBackupData(
   });
 }
 
-export function fetchContentAnalyzer(params?: {
-  from?: string;
-  to?: string;
-  folderId?: number | 'unassigned';
-  accountId?: number;
-  platform?: Platform;
-}): Promise<ContentAnalyzerResponse> {
+export function fetchContentAnalyzer(
+  params?: {
+    from?: string;
+    to?: string;
+    folderId?: number | 'unassigned';
+    accountId?: number;
+    platform?: Platform;
+  },
+  signal?: AbortSignal,
+): Promise<ContentAnalyzerResponse> {
   const searchParams = new URLSearchParams();
   if (params?.from) {
     searchParams.set('from', params.from);
@@ -295,6 +302,7 @@ export function fetchContentAnalyzer(params?: {
   const query = searchParams.toString();
   return requestJson<ContentAnalyzerResponse>(
     query ? `/api/analyzer?${query}` : '/api/analyzer',
+    signal ? { signal } : undefined,
   );
 }
 
@@ -363,6 +371,38 @@ export function generateVideoAiReview(input: {
 }): Promise<{ analysis: StoredAiAnalysis<VideoAiReviewResult>; cached: boolean }> {
   return requestJson<{ analysis: StoredAiAnalysis<VideoAiReviewResult>; cached: boolean }>(
     '/api/analyzer/ai/video',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export interface ViralPlaybookStatusResponse {
+  hasGeminiApiKey: boolean;
+  configuredModel: GeminiModelId;
+  analysis: StoredAiAnalysis<ViralPlaybookResult> | null;
+}
+
+export function fetchViralPlaybook(
+  cacheKey: string,
+): Promise<ViralPlaybookStatusResponse> {
+  const query = new URLSearchParams({ cacheKey }).toString();
+  return requestJson<ViralPlaybookStatusResponse>(`/api/analyzer/ai/viral?${query}`);
+}
+
+export function generateViralPlaybook(input: {
+  cacheKey: string;
+  scopeTitle: string;
+  from?: string;
+  to?: string;
+  folderId?: number | 'unassigned';
+  accountId?: number;
+  platform?: Platform;
+  forceRefresh?: boolean;
+}): Promise<{ analysis: StoredAiAnalysis<ViralPlaybookResult>; cached: boolean }> {
+  return requestJson<{ analysis: StoredAiAnalysis<ViralPlaybookResult>; cached: boolean }>(
+    '/api/analyzer/ai/viral',
     {
       method: 'POST',
       body: JSON.stringify(input),

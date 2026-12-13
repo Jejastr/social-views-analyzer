@@ -94,10 +94,10 @@ export function DashboardHeader({
         <span className="obsidian-logo-badge" aria-hidden="true">
           <BarChart3 size={16} strokeWidth={2.2} />
         </span>
-        <Text fw={600} size="sm" visibleFrom="xs">
+        <Text fw={600} size="sm" visibleFrom="md">
           Аналіз переглядів
         </Text>
-        <Text size="xs" c="dimmed" visibleFrom="xs" aria-hidden="true">
+        <Text size="xs" c="dimmed" visibleFrom="md" aria-hidden="true">
           /
         </Text>
         {sectionColor && (
@@ -158,6 +158,7 @@ export function DashboardHeader({
                 variant="subtle"
                 color="gray"
                 size="xs"
+                style={{ flexShrink: 0 }}
                 leftSection={<RefreshCw size={14} />}
                 onClick={onRefreshScope}
                 loading={isBusy}

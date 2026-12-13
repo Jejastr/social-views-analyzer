@@ -13,6 +13,14 @@ export default defineConfig({
     outDir: resolve(currentDir, 'dist'),
     emptyOutDir: true,
     target: 'esnext',
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-mantine': ['@mantine/core', '@mantine/hooks'],
+          'vendor-icons': ['lucide-react'],
+        },
+      },
+    },
   },
   server: {
     port: 5173,

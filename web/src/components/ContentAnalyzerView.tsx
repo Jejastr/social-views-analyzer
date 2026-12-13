@@ -26,6 +26,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  Flame,
   KeyRound,
   ListVideo,
   Plus,
@@ -75,6 +76,7 @@ import {
   PLATFORM_LABELS,
 } from '../utils/format';
 import type { ActiveFolderFilter } from './FolderSidebar';
+import { ViralPlaybookTab } from './ViralPlaybookTab';
 
 const STARTER_TAGS: readonly string[] = [
   'байт',
@@ -194,7 +196,10 @@ export function ContentAnalyzerView({
   const [videoAiError, setVideoAiError] = useState<string | null>(null);
   const [isApplyingAiTags, setIsApplyingAiTags] = useState(false);
 
-  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'ai' | 'videos'>('ai');
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'ai' | 'videos' | 'viral'>(
+    'ai',
+  );
+  const [visibleRowsCount, setVisibleRowsCount] = useState(60);
   const [activeAiSection, setActiveAiSection] = useState<
     'verdict' | 'works' | 'fails' | 'ideas'
   >('verdict');
@@ -453,56 +458,67 @@ export function ContentAnalyzerView({
     }
   };
 
-  const loadReport = useCallback(async () => {
-    const seq = ++requestSeqRef.current;
-    setIsLoading(true);
-    setErrorMessage(null);
+  const loadReport = useCallback(
+    async (signal?: AbortSignal) => {
+      const seq = ++requestSeqRef.current;
+      setIsLoading(true);
+      setErrorMessage(null);
 
-    const folderParam: number | 'unassigned' | undefined =
-      activeFilter.kind === 'folder'
-        ? activeFilter.folderId
-        : activeFilter.kind === 'unassigned'
-          ? 'unassigned'
-          : undefined;
-    const accountIdParam =
-      selectedAccountId !== 'all' ? Number(selectedAccountId) : undefined;
-    const platformParam =
-      selectedPlatform !== 'all' ? (selectedPlatform as Platform) : undefined;
+      const folderParam: number | 'unassigned' | undefined =
+        activeFilter.kind === 'folder'
+          ? activeFilter.folderId
+          : activeFilter.kind === 'unassigned'
+            ? 'unassigned'
+            : undefined;
+      const accountIdParam =
+        selectedAccountId !== 'all' ? Number(selectedAccountId) : undefined;
+      const platformParam =
+        selectedPlatform !== 'all' ? (selectedPlatform as Platform) : undefined;
 
-    try {
-      const data = await fetchContentAnalyzer({
-        ...(resolvedPeriod.from ? { from: resolvedPeriod.from } : {}),
-        ...(resolvedPeriod.to ? { to: resolvedPeriod.to } : {}),
-        ...(folderParam !== undefined ? { folderId: folderParam } : {}),
-        ...(accountIdParam !== undefined ? { accountId: accountIdParam } : {}),
-        ...(platformParam !== undefined ? { platform: platformParam } : {}),
-      });
-      if (seq === requestSeqRef.current) {
-        setReport(data);
-      }
-    } catch (error) {
-      if (seq === requestSeqRef.current) {
-        setErrorMessage(
-          error instanceof Error
-            ? error.message
-            : 'Не вдалося завантажити аналітику контенту.',
+      try {
+        const data = await fetchContentAnalyzer(
+          {
+            ...(resolvedPeriod.from ? { from: resolvedPeriod.from } : {}),
+            ...(resolvedPeriod.to ? { to: resolvedPeriod.to } : {}),
+            ...(folderParam !== undefined ? { folderId: folderParam } : {}),
+            ...(accountIdParam !== undefined ? { accountId: accountIdParam } : {}),
+            ...(platformParam !== undefined ? { platform: platformParam } : {}),
+          },
+          signal,
         );
+        if (seq === requestSeqRef.current) {
+          setReport(data);
+        }
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') {
+          return;
+        }
+        if (seq === requestSeqRef.current) {
+          setErrorMessage(
+            error instanceof Error
+              ? error.message
+              : 'Не вдалося завантажити аналітику контенту.',
+          );
+        }
+      } finally {
+        if (seq === requestSeqRef.current) {
+          setIsLoading(false);
+        }
       }
-    } finally {
-      if (seq === requestSeqRef.current) {
-        setIsLoading(false);
-      }
-    }
-  }, [
-    activeFilter,
-    selectedAccountId,
-    selectedPlatform,
-    resolvedPeriod.from,
-    resolvedPeriod.to,
-  ]);
+    },
+    [
+      activeFilter,
+      selectedAccountId,
+      selectedPlatform,
+      resolvedPeriod.from,
+      resolvedPeriod.to,
+    ],
+  );
 
   useEffect(() => {
-    void loadReport();
+    const controller = new AbortController();
+    void loadReport(controller.signal);
+    return () => controller.abort();
   }, [loadReport, refreshTrigger]);
 
   const accountSelectData = useMemo(
@@ -601,6 +617,21 @@ export function ContentAnalyzerView({
       return b.outlierScore - a.outlierScore || b.views - a.views;
     });
   }, [report, tierFilter, selectedTagFilter, searchQuery, sortBy]);
+
+  useEffect(() => {
+    setVisibleRowsCount(60);
+  }, [
+    tierFilter,
+    selectedTagFilter,
+    searchQuery,
+    sortBy,
+    activeFilter,
+    selectedAccountId,
+    selectedPlatform,
+    datePreset,
+    fromDate,
+    toDate,
+  ]);
 
   const handleToggleFavorite = async (item: AnalyzedVideoItem): Promise<void> => {
     const nextFavorite = !item.isFavorite;
@@ -901,7 +932,7 @@ export function ContentAnalyzerView({
           <Tabs
             value={activeWorkspaceTab}
             onChange={(val) => {
-              if (val === 'ai' || val === 'videos') {
+              if (val === 'ai' || val === 'videos' || val === 'viral') {
                 setActiveWorkspaceTab(val);
               }
             }}
@@ -912,6 +943,9 @@ export function ContentAnalyzerView({
               </Tabs.Tab>
               <Tabs.Tab value="videos" leftSection={<ListVideo size={14} />}>
                 Усі відео ({formatNumber(summary.totalVideos)})
+              </Tabs.Tab>
+              <Tabs.Tab value="viral" leftSection={<Flame size={14} />}>
+                Формула хітів
               </Tabs.Tab>
             </Tabs.List>
 
@@ -1425,21 +1459,22 @@ export function ContentAnalyzerView({
               overflow: 'hidden',
             }}
           >
-            <ScrollArea>
+            <ScrollArea mah={620}>
               <Table
                 highlightOnHover
+                stickyHeader
                 verticalSpacing="sm"
                 horizontalSpacing="md"
-                miw={760}
+                miw={640}
               >
                 <Table.Thead>
                   <Table.Tr>
-                    <Table.Th style={{ width: 88 }}>Сила</Table.Th>
+                    <Table.Th style={{ width: 72 }}>Сила</Table.Th>
                     <Table.Th>Відео</Table.Th>
-                    <Table.Th ta="right" style={{ width: 130 }}>
+                    <Table.Th ta="right" style={{ width: 112 }}>
                       Перегляди
                     </Table.Th>
-                    <Table.Th ta="right" style={{ width: 155 }}>
+                    <Table.Th ta="right" style={{ width: 165 }}>
                       Дії
                     </Table.Th>
                   </Table.Tr>
@@ -1454,8 +1489,11 @@ export function ContentAnalyzerView({
                       </Table.Td>
                     </Table.Tr>
                   ) : (
-                    filteredItems.map((item) => (
-                      <Table.Tr key={`${String(item.accountId)}-${item.videoKey}`}>
+                    filteredItems.slice(0, visibleRowsCount).map((item, idx) => (
+                      <Table.Tr
+                        key={`${String(item.accountId)}-${item.videoKey}`}
+                        className={idx >= 15 ? 'obsidian-deferred-row' : undefined}
+                      >
                         <Table.Td className="tabular-nums">
                           <Tooltip
                             label={`Зазвичай на цьому каналі — ${formatNumber(item.channelMedianViews)} перегл.`}
@@ -1593,7 +1631,48 @@ export function ContentAnalyzerView({
               </Table>
             </ScrollArea>
           </Paper>
+
+          {filteredItems.length > visibleRowsCount && (
+            <Group justify="center" gap="xs">
+              <Button
+                type="button"
+                size="xs"
+                variant="default"
+                onClick={() => setVisibleRowsCount((n) => n + 60)}
+              >
+                Показати ще {Math.min(60, filteredItems.length - visibleRowsCount)}{' '}
+                (залишилось {filteredItems.length - visibleRowsCount})
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="subtle"
+                color="gray"
+                onClick={() => setVisibleRowsCount(filteredItems.length)}
+              >
+                Показати всі ({filteredItems.length})
+              </Button>
+            </Group>
+          )}
               </Stack>
+            </Tabs.Panel>
+
+            <Tabs.Panel value="viral">
+              <ViralPlaybookTab
+                items={report.items}
+                scopeCacheKey={scopeCacheKey}
+                scopeTitle={sectionTitle}
+                activeFilter={activeFilter}
+                selectedAccountId={selectedAccountId}
+                selectedPlatform={selectedPlatform}
+                resolvedPeriod={resolvedPeriod}
+                hasGeminiApiKey={hasGeminiApiKey}
+                configuredModel={configuredModel}
+                onOpenSettings={onOpenSettings}
+                onOpenVideoReview={(item) => void openVideoAiModal(item)}
+                onReviewsUpdated={() => loadReport()}
+                refreshTrigger={refreshTrigger}
+              />
             </Tabs.Panel>
           </Tabs>
         </Stack>

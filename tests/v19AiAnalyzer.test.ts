@@ -12,6 +12,7 @@ import {
 } from '../src/ai/geminiAnalyzer.js';
 import {
   analyzeAccountVideoSets,
+  selectTopViralVideos,
   selectVideosForScopeReview,
 } from '../src/core/contentAnalyzer.js';
 import type { AnalyzedVideoItem, ReviewedVideoDigest } from '../src/core/types.js';
@@ -126,6 +127,9 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
       'underperform:ext:v5',
       'underperform:ext:v6',
     ]);
+
+    const topViral = selectTopViralVideos(items, 3);
+    expect(topViral.map((v) => v.videoKey)).toEqual(['ext:v2', 'ext:v4', 'ext:v6']);
   });
 
   it('automatically falls back across Gemini models on 503/429/403 and aborts immediately on 401 auth error', async () => {
@@ -194,7 +198,9 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
     });
 
     let scopeCalls = 0;
+    let viralCalls = 0;
     let lastReviewedPassed: readonly ReviewedVideoDigest[] = [];
+    let lastViralHitsPassed: readonly ReviewedVideoDigest[] = [];
     const app = await buildServer({
       repository: repo,
       envFilePath,
@@ -232,6 +238,24 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
           fallbackUsed: false,
           attemptedModels: ['gemini-4-hydrogen'],
         }),
+        analyzeViralPlaybook: async ({ viralVideos }) => {
+          viralCalls += 1;
+          lastViralHitsPassed = viralVideos;
+          return {
+            result: {
+              formulaSummary: 'Короткий старт із гострого питання у перші 2 секунди.',
+              editingChecklist: ['Поставити запитання в перші 2 секунди', 'Прибрати довгі паузи'],
+              viralQuestions: [{ question: 'Чому це коштує стільки?', why: 'Провокує коментарі' }],
+              titleTemplates: [{ template: 'Чому [тема]?', example: 'Чому ціни ростуть?' }],
+              subtitleTips: ['Виділяти ключове слово жовтим кольором у перші 2 секунди'],
+              improvements: [{ area: 'Звук', action: 'Додати чіткий акцент на фінальній фразі' }],
+              analyzedHitsCount: viralVideos.length,
+            },
+            modelUsed: 'gemini-4-hydrogen',
+            fallbackUsed: false,
+            attemptedModels: ['gemini-4-hydrogen'],
+          };
+        },
       },
     });
 
@@ -327,9 +351,42 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
         review: { coreTopic: 'Суперечка про ціни' },
       });
 
-      // Backup preserves aiAnalyses
+      // Viral playbook routes (GET + POST + caching)
+      const viralInitRes = await app.inject({
+        method: 'GET',
+        url: '/api/analyzer/ai/viral?cacheKey=scope:f:all:a:all:p:all:*:*',
+      });
+      expect(viralInitRes.statusCode).toBe(200);
+      expect((viralInitRes.json() as { analysis: unknown }).analysis).toBeNull();
+
+      const viralGenRes = await app.inject({
+        method: 'POST',
+        url: '/api/analyzer/ai/viral',
+        payload: {
+          cacheKey: 'scope:f:all:a:all:p:all:*:*',
+          scopeTitle: 'Усі сторінки',
+        },
+      });
+      expect(viralGenRes.statusCode).toBe(200);
+      expect(viralCalls).toBe(1);
+      expect(lastViralHitsPassed).toHaveLength(1);
+      expect(lastViralHitsPassed[0]?.videoKey).toBe('ext:s1');
+
+      const viralCachedRes = await app.inject({
+        method: 'POST',
+        url: '/api/analyzer/ai/viral',
+        payload: {
+          cacheKey: 'scope:f:all:a:all:p:all:*:*',
+          scopeTitle: 'Усі сторінки',
+        },
+      });
+      expect(viralCachedRes.statusCode).toBe(200);
+      expect((viralCachedRes.json() as { cached: boolean }).cached).toBe(true);
+      expect(viralCalls).toBe(1);
+
+      // Backup preserves aiAnalyses (scope + video + viral)
       const backup = repo.exportBackup();
-      expect(backup.aiAnalyses).toHaveLength(2);
+      expect(backup.aiAnalyses).toHaveLength(3);
     } finally {
       await app.close();
       repo.close();

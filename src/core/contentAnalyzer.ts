@@ -578,3 +578,52 @@ export function selectVideosForScopeReview(
 
   return { hits, underperformers, ordered };
 }
+
+export function selectTopViralVideos(
+  items: readonly AnalyzedVideoItem[],
+  maxHits = 5,
+): AnalyzedVideoItem[] {
+  const candidates = items.filter(
+    (item) =>
+      item.views > 0 &&
+      typeof item.url === 'string' &&
+      item.url.trim().length > 0,
+  );
+  if (candidates.length === 0) {
+    return [];
+  }
+
+  const sorted = [...candidates].sort((a, b) => {
+    const aHit = a.tier === 'hit' ? 1 : 0;
+    const bHit = b.tier === 'hit' ? 1 : 0;
+    if (aHit !== bHit) {
+      return bHit - aHit;
+    }
+    return b.outlierScore - a.outlierScore || b.views - a.views;
+  });
+
+  const seenIds = new Set<string>();
+  const seenTitles = new Set<string>();
+  const picked: AnalyzedVideoItem[] = [];
+
+  for (const item of sorted) {
+    if (picked.length >= maxHits) {
+      break;
+    }
+    const uniqueKey = `${String(item.accountId)}:${item.videoKey}`;
+    if (seenIds.has(uniqueKey)) {
+      continue;
+    }
+    const dedupTitle = normalizeDedupTitle(item.title);
+    if (dedupTitle !== null && seenTitles.has(dedupTitle)) {
+      continue;
+    }
+    seenIds.add(uniqueKey);
+    if (dedupTitle !== null) {
+      seenTitles.add(dedupTitle);
+    }
+    picked.push(item);
+  }
+
+  return picked;
+}

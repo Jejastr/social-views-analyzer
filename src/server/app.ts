@@ -17,6 +17,7 @@ import {
 import {
   analyzeScopeWithGemini,
   analyzeVideoWithGemini,
+  analyzeViralPlaybookWithGemini,
   GeminiAnalyzerError,
 } from '../ai/geminiAnalyzer.js';
 import { isIsoCalendarDate } from '../core/dateUtils.js';
@@ -40,6 +41,7 @@ import {
   type VideoAiReviewResult,
   type VideoAnnotationRecord,
   type VideoEntry,
+  type ViralPlaybookResult,
 } from '../core/types.js';
 import { AnalyticsRepository } from '../db/repository.js';
 import {
@@ -52,6 +54,7 @@ import {
 export interface GeminiAnalyzerService {
   analyzeScope: typeof analyzeScopeWithGemini;
   analyzeVideo: typeof analyzeVideoWithGemini;
+  analyzeViralPlaybook?: typeof analyzeViralPlaybookWithGemini;
 }
 
 export interface BuildServerOptions {
@@ -432,6 +435,7 @@ export async function buildServer(
   const geminiAnalyzer: GeminiAnalyzerService = options.geminiAnalyzer ?? {
     analyzeScope: analyzeScopeWithGemini,
     analyzeVideo: analyzeVideoWithGemini,
+    analyzeViralPlaybook: analyzeViralPlaybookWithGemini,
   };
 
   if (ownsRepository) {
@@ -450,8 +454,30 @@ export async function buildServer(
     (() => checkYtDlpStatus({ configuredPath: process.env.YTDLP_PATH }));
   const installYtDlp = options.installYtDlpFn ?? (() => installYtDlpBinary());
 
+  let cachedYtDlp: { value: YtDlpStatus; expiresAt: number } | null = null;
+  let inFlightYtDlp: Promise<YtDlpStatus> | null = null;
+
+  const getCachedYtDlpStatus = async (): Promise<YtDlpStatus> => {
+    const now = Date.now();
+    if (cachedYtDlp !== null && now < cachedYtDlp.expiresAt) {
+      return cachedYtDlp.value;
+    }
+    if (inFlightYtDlp === null) {
+      inFlightYtDlp = checkYtDlp()
+        .then((status) => {
+          const ttlMs = status.installed ? 300_000 : 10_000;
+          cachedYtDlp = { value: status, expiresAt: Date.now() + ttlMs };
+          return status;
+        })
+        .finally(() => {
+          inFlightYtDlp = null;
+        });
+    }
+    return inFlightYtDlp;
+  };
+
   app.get('/api/tools/yt-dlp', async () => {
-    const status = await checkYtDlp();
+    const status = await getCachedYtDlpStatus();
     return {
       installed: status.installed,
       version: status.version,
@@ -531,8 +557,11 @@ export async function buildServer(
   });
 
   app.post('/api/tools/yt-dlp/install', async (_request, reply) => {
+    cachedYtDlp = null;
     try {
       const status = await installYtDlp();
+      const ttlMs = status.installed ? 300_000 : 10_000;
+      cachedYtDlp = { value: status, expiresAt: Date.now() + ttlMs };
       return reply.code(200).send({
         installed: status.installed,
         version: status.version,
@@ -1647,6 +1676,186 @@ export async function buildServer(
     }
   });
 
+  app.get<{ Querystring: { cacheKey?: string } }>(
+    '/api/analyzer/ai/viral',
+    async (request) => {
+      const runtime = readGeminiRuntimeConfig(
+        options.envFilePath !== undefined
+          ? { envFilePath: options.envFilePath }
+          : undefined,
+      );
+      const cacheKey = request.query.cacheKey?.trim();
+      const analysis =
+        cacheKey && cacheKey.length > 0
+          ? repository.getAiAnalysis<ViralPlaybookResult>(`viral:${cacheKey}`)
+          : null;
+      return {
+        hasGeminiApiKey: runtime.apiKey.length > 0,
+        configuredModel: runtime.model,
+        analysis,
+      };
+    },
+  );
+
+  app.post('/api/analyzer/ai/viral', async (request, reply) => {
+    if (!isRecord(request.body) || typeof request.body.cacheKey !== 'string') {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Некоректні параметри формули хітів.',
+        },
+      });
+    }
+
+    const cacheKey = request.body.cacheKey.trim();
+    if (cacheKey.length === 0) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Не вказано ключ вибірки для формули хітів.',
+        },
+      });
+    }
+
+    const viralCacheKey = `viral:${cacheKey}`;
+    const forceRefresh = request.body.forceRefresh === true;
+    if (!forceRefresh) {
+      const cached = repository.getAiAnalysis<ViralPlaybookResult>(viralCacheKey);
+      if (cached !== null) {
+        return reply.code(200).send({ analysis: cached, cached: true });
+      }
+    }
+
+    const runtime = readGeminiRuntimeConfig(
+      options.envFilePath !== undefined
+        ? { envFilePath: options.envFilePath }
+        : undefined,
+    );
+    if (runtime.apiKey.length === 0) {
+      return reply.code(400).send({
+        error: {
+          code: 'GEMINI_KEY_MISSING',
+          userMessageUk:
+            'Спочатку вставте безкоштовний ключ Gemini API у Налаштуваннях, щоб збирати формулу хітів.',
+        },
+      });
+    }
+
+    const from =
+      typeof request.body.from === 'string' && request.body.from.trim().length > 0
+        ? request.body.from.trim()
+        : undefined;
+    const to =
+      typeof request.body.to === 'string' && request.body.to.trim().length > 0
+        ? request.body.to.trim()
+        : undefined;
+    const folderId =
+      request.body.folderId === 'unassigned'
+        ? 'unassigned'
+        : parsePositiveId(request.body.folderId) ?? undefined;
+    const accountId = parsePositiveId(request.body.accountId) ?? undefined;
+    const platform = isValidPlatform(request.body.platform)
+      ? request.body.platform
+      : undefined;
+    const scopeTitle =
+      typeof request.body.scopeTitle === 'string' &&
+      request.body.scopeTitle.trim().length > 0
+        ? request.body.scopeTitle.trim()
+        : 'Усі сторінки';
+
+    const report = repository.getContentAnalyzerReport({
+      ...(from !== undefined ? { from } : {}),
+      ...(to !== undefined ? { to } : {}),
+      ...(folderId !== undefined ? { folderId } : {}),
+      ...(accountId !== undefined ? { accountId } : {}),
+      ...(platform !== undefined ? { platform } : {}),
+    });
+
+    if (report.summary.totalVideos === 0) {
+      return reply.code(400).send({
+        error: {
+          code: 'EMPTY_SCOPE',
+          userMessageUk: 'У цій вибірці ще немає відео для формули хітів.',
+        },
+      });
+    }
+
+    try {
+      const reviewedViral: ReviewedVideoDigest[] = [];
+      for (const item of report.items) {
+        const storedReview = repository.getAiAnalysis<VideoAiReviewResult>(
+          `video:${String(item.accountId)}:${item.videoKey}`,
+        );
+        if (storedReview === null) {
+          continue;
+        }
+        reviewedViral.push({
+          accountId: item.accountId,
+          videoKey: item.videoKey,
+          title: item.title,
+          platform: item.platform,
+          accountName: item.accountName,
+          views: item.views,
+          outlierScore: item.outlierScore,
+          tier: item.tier,
+          review: storedReview.result,
+        });
+      }
+
+      reviewedViral.sort((a, b) => {
+        const aHit = a.tier === 'hit' ? 1 : 0;
+        const bHit = b.tier === 'hit' ? 1 : 0;
+        if (aHit !== bHit) {
+          return bHit - aHit;
+        }
+        return b.outlierScore - a.outlierScore || b.views - a.views;
+      });
+
+      const topViralDigests = reviewedViral.slice(0, 8);
+      const runPlaybook =
+        geminiAnalyzer.analyzeViralPlaybook ?? analyzeViralPlaybookWithGemini;
+      const exec = await runPlaybook({
+        apiKey: runtime.apiKey,
+        preferredModel: runtime.model,
+        scopeTitle,
+        viralVideos: topViralDigests,
+        report,
+      });
+
+      const stored: StoredAiAnalysis<ViralPlaybookResult> = {
+        cacheKey: viralCacheKey,
+        kind: 'scope',
+        modelUsed: exec.modelUsed,
+        fallbackUsed: exec.fallbackUsed,
+        attemptedModels: exec.attemptedModels,
+        videoCount:
+          topViralDigests.length > 0 ? topViralDigests.length : report.summary.hitCount,
+        result: exec.result,
+        createdAt: new Date().toISOString(),
+      };
+      repository.saveAiAnalysis(stored);
+      return reply.code(200).send({ analysis: stored, cached: false });
+    } catch (error) {
+      if (error instanceof GeminiAnalyzerError) {
+        return reply.code(error.statusCode).send({
+          error: {
+            code: error.code,
+            userMessageUk: error.message,
+          },
+        });
+      }
+      return reply.code(502).send({
+        error: {
+          code: 'GEMINI_REQUEST_FAILED',
+          userMessageUk:
+            error instanceof Error
+              ? error.message
+              : 'Не вдалося сформувати формулу хітів через Gemini.',
+        },
+      });
+    }
+  });
+
   const staticDir = options.staticDir ?? resolve(process.cwd(), 'web', 'dist');
   const hasBuiltFrontend = existsSync(join(staticDir, 'index.html'));
 
@@ -1655,6 +1864,14 @@ export async function buildServer(
       root: staticDir,
       prefix: '/',
       wildcard: false,
+      cacheControl: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.includes('/assets/') || filePath.includes('\\assets\\')) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
     });
   }
 

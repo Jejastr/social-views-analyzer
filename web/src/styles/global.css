@@ -859,6 +859,8 @@ body {
   color: var(--obsidian-fg);
   font-size: 12.5px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   user-select: none;
   transition: background-color 140ms ease, border-color 140ms ease, transform 80ms ease;
@@ -1367,4 +1369,10 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* v2.2 Defer rendering for long table rows below the initial fold */
+.obsidian-deferred-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 64px;
 }
