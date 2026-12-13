@@ -6,6 +6,8 @@ import {
   type AutoInsightItem,
   type ContentAnalyzerResponse,
   type ContentAnalyzerSummary,
+  type CrossPostComparisonItem,
+  type CrossPostPlatformEntry,
   type Platform,
   type StoredVideoRecord,
   type TagPerformanceStat,
@@ -332,6 +334,7 @@ export function analyzeAccountVideoSets(
     a.localeCompare(b, 'uk-UA'),
   );
   const autoInsights = computeAutoInsights(items, titleLengthStats);
+  const crossPosts = computeCrossPostComparisons(items);
 
   return {
     items,
@@ -340,6 +343,7 @@ export function analyzeAccountVideoSets(
     titleLengthStats,
     availableTags,
     autoInsights,
+    crossPosts,
     undatedVideoCount,
   };
 }
@@ -626,4 +630,81 @@ export function selectTopViralVideos(
   }
 
   return picked;
+}
+
+export function computeCrossPostComparisons(
+  items: readonly AnalyzedVideoItem[],
+): CrossPostComparisonItem[] {
+  const byTitle = new Map<string, AnalyzedVideoItem[]>();
+  for (const item of items) {
+    const key = normalizeDedupTitle(item.title);
+    if (key === null) {
+      continue;
+    }
+    const group = byTitle.get(key) ?? [];
+    group.push(item);
+    byTitle.set(key, group);
+  }
+
+  const comparisons: CrossPostComparisonItem[] = [];
+
+  for (const group of byTitle.values()) {
+    const bestByPlatform = new Map<Platform, AnalyzedVideoItem>();
+    for (const item of group) {
+      const existing = bestByPlatform.get(item.platform);
+      if (
+        !existing ||
+        item.views > existing.views ||
+        (item.views === existing.views && item.outlierScore > existing.outlierScore)
+      ) {
+        bestByPlatform.set(item.platform, item);
+      }
+    }
+
+    if (bestByPlatform.size < 2) {
+      continue;
+    }
+
+    const sortedItems = Array.from(bestByPlatform.values()).sort(
+      (a, b) => b.views - a.views || b.outlierScore - a.outlierScore,
+    );
+    const best = sortedItems[0];
+    const worst = sortedItems[sortedItems.length - 1];
+    if (!best || !worst) {
+      continue;
+    }
+
+    const entries: CrossPostPlatformEntry[] = sortedItems.map((it) => ({
+      accountId: it.accountId,
+      accountName: it.accountName,
+      platform: it.platform,
+      videoKey: it.videoKey,
+      url: it.url,
+      views: it.views,
+      outlierScore: it.outlierScore,
+      ...(it.hasAiReview !== undefined ? { hasAiReview: it.hasAiReview } : {}),
+    }));
+
+    const gapMultiplier =
+      worst.views > 0
+        ? Number((best.views / worst.views).toFixed(1))
+        : null;
+
+    comparisons.push({
+      title: best.title?.trim() || worst.title?.trim() || 'Без назви',
+      bestPlatform: best.platform,
+      bestViews: best.views,
+      worstViews: worst.views,
+      gapMultiplier,
+      entries,
+    });
+  }
+
+  comparisons.sort(
+    (a, b) =>
+      b.bestViews - b.worstViews - (a.bestViews - a.worstViews) ||
+      b.bestViews - a.bestViews,
+  );
+
+  return comparisons;
 }

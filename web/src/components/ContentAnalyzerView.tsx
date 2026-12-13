@@ -5,7 +5,6 @@ import {
   Button,
   Group,
   Loader,
-  Modal,
   Paper,
   ScrollArea,
   SegmentedControl,
@@ -14,7 +13,6 @@ import {
   Table,
   Tabs,
   Text,
-  Textarea,
   TextInput,
   Tooltip,
 } from '@mantine/core';
@@ -29,7 +27,6 @@ import {
   Flame,
   KeyRound,
   ListVideo,
-  Plus,
   RefreshCw,
   Search,
   Settings,
@@ -76,6 +73,7 @@ import {
   PLATFORM_LABELS,
 } from '../utils/format';
 import type { ActiveFolderFilter } from './FolderSidebar';
+import { VideoAiReviewModal, VideoTagEditorModal } from './VideoReviewModals';
 import { ViralPlaybookTab } from './ViralPlaybookTab';
 
 const STARTER_TAGS: readonly string[] = [
@@ -1660,6 +1658,7 @@ export function ContentAnalyzerView({
             <Tabs.Panel value="viral">
               <ViralPlaybookTab
                 items={report.items}
+                crossPosts={report.crossPosts ?? []}
                 scopeCacheKey={scopeCacheKey}
                 scopeTitle={sectionTitle}
                 activeFilter={activeFilter}
@@ -1678,318 +1677,36 @@ export function ContentAnalyzerView({
         </Stack>
       )}
 
-      {/* Video AI Multimodal Review Modal */}
-      <Modal
-        opened={aiVideoItem !== null}
+      <VideoAiReviewModal
+        item={aiVideoItem}
+        analysis={videoAiAnalysis}
+        isLoading={isLoadingVideoAi}
+        hasGeminiApiKey={hasGeminiApiKey}
+        errorMessage={videoAiError}
+        isApplyingTags={isApplyingAiTags}
         onClose={() => setAiVideoItem(null)}
-        centered
-        size="lg"
-        title={
-          <Group gap={8}>
-            <Sparkles size={16} color="#fbbf24" />
-            <Text fw={700} size="sm" lineClamp={1}>
-              AI-розбір ролика: {aiVideoItem?.title ?? 'Без назви'}
-            </Text>
-          </Group>
-        }
-      >
-        {aiVideoItem && (
-          <Stack gap="md">
-            <Group justify="space-between" align="center" wrap="wrap" gap="xs">
-              <Text size="xs" c="dimmed" className="tabular-nums">
-                {aiVideoItem.accountName} · {PLATFORM_LABELS[aiVideoItem.platform]} ·{' '}
-                {formatNumber(aiVideoItem.views)} перегл. (
-                {formatOutlierMultiplier(aiVideoItem.outlierScore)})
-              </Text>
-              {videoAiAnalysis && (
-                <Group gap={6}>
-                  <Badge size="xs" variant="light" color="gray">
-                    {formatModelLabel(videoAiAnalysis.modelUsed)}
-                  </Badge>
-                  {videoAiAnalysis.fallbackUsed && (
-                    <span className="obsidian-ai-fallback-pill">Резервна модель</span>
-                  )}
-                </Group>
-              )}
-            </Group>
+        onOpenSettings={onOpenSettings}
+        onGenerate={(forceRefresh) => void handleGenerateVideoAi(forceRefresh)}
+        onApplySuggestedTags={() => void handleApplySuggestedTags()}
+      />
 
-            {isLoadingVideoAi ? (
-              <Stack align="center" py="lg" gap="xs">
-                <Loader size="sm" color="yellow" />
-                <Text size="xs" c="dimmed" ta="center">
-                  Gemini дивиться й слухає відео (це може зайняти 10–25 секунд)...
-                </Text>
-              </Stack>
-            ) : hasGeminiApiKey === false ? (
-              <Alert color="orange" variant="light" radius="md">
-                <Stack gap="xs">
-                  <Text size="xs">
-                    Для відеорозбору спершу вставте безкоштовний ключ Gemini API у
-                    Налаштуваннях.
-                  </Text>
-                  <Button
-                    type="button"
-                    size="xs"
-                    w="fit-content"
-                    leftSection={<KeyRound size={14} />}
-                    onClick={() => {
-                      setAiVideoItem(null);
-                      onOpenSettings();
-                    }}
-                  >
-                    Відкрити Налаштування
-                  </Button>
-                </Stack>
-              </Alert>
-            ) : (
-              <>
-                {videoAiError && (
-                  <Alert color="orange" variant="light" radius="md" p="xs">
-                    <Text size="xs">{videoAiError}</Text>
-                  </Alert>
-                )}
-
-                {videoAiAnalysis ? (
-                  <Stack gap="sm">
-                    {videoAiAnalysis.result.coreTopic && (
-                      <div className="obsidian-ai-subbox">
-                        <Text size="xs" fw={700} style={{ color: '#fbbf24' }}>
-                          Про що це відео
-                        </Text>
-                        <Text size="xs" lh={1.5}>
-                          {videoAiAnalysis.result.coreTopic}
-                        </Text>
-                      </div>
-                    )}
-
-                    <div className="obsidian-ai-subbox">
-                      <Text size="xs" fw={700} style={{ color: '#fbbf24' }}>
-                        Перші 3 секунди
-                      </Text>
-                      <Text size="xs" lh={1.5}>
-                        {videoAiAnalysis.result.hookFirst3Sec}
-                      </Text>
-                    </div>
-
-                    <div className="obsidian-ai-two-col">
-                      <div className="obsidian-ai-subbox">
-                        <Text size="xs" fw={700}>
-                          Що чіпляє глядача
-                        </Text>
-                        <Text size="xs" lh={1.5}>
-                          {videoAiAnalysis.result.baitTrigger}
-                        </Text>
-                      </div>
-                      <div className="obsidian-ai-subbox">
-                        <Text size="xs" fw={700}>
-                          Чому додивляються
-                        </Text>
-                        <Text size="xs" lh={1.5}>
-                          {videoAiAnalysis.result.retentionNotes}
-                        </Text>
-                      </div>
-                    </div>
-
-                    <div className="obsidian-ai-two-col">
-                      <div className="obsidian-ai-subbox">
-                        <Text size="xs" fw={700} style={{ color: '#f87171' }}>
-                          Що заважає росту
-                        </Text>
-                        <Text size="xs" lh={1.5}>
-                          {videoAiAnalysis.result.weakSpot}
-                        </Text>
-                      </div>
-                      <div className="obsidian-ai-subbox">
-                        <Text size="xs" fw={700} style={{ color: 'var(--obsidian-positive)' }}>
-                          Як повторити успіх
-                        </Text>
-                        <Text size="xs" lh={1.5}>
-                          {videoAiAnalysis.result.howToRepeat}
-                        </Text>
-                      </div>
-                    </div>
-
-                    {videoAiAnalysis.result.suggestedTags.length > 0 && (
-                      <Group justify="space-between" align="center" wrap="wrap" gap="xs">
-                        <Group gap={6} wrap="wrap">
-                          <Text size="xs" c="dimmed">
-                            Рекомендовані теги:
-                          </Text>
-                          {videoAiAnalysis.result.suggestedTags.map((tag) => (
-                            <span key={tag} className="obsidian-tag-pill">
-                              #{tag}
-                            </span>
-                          ))}
-                        </Group>
-                        <Button
-                          type="button"
-                          size="compact-xs"
-                          variant="light"
-                          loading={isApplyingAiTags}
-                          onClick={() => void handleApplySuggestedTags()}
-                        >
-                          Зберегти теги до ролика
-                        </Button>
-                      </Group>
-                    )}
-
-                    <Group justify="space-between" align="center">
-                      <Text size="xs" c="dimmed">
-                        Згенеровано {formatDateTime(videoAiAnalysis.createdAt)}
-                      </Text>
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="default"
-                        leftSection={<RefreshCw size={13} />}
-                        onClick={() => void handleGenerateVideoAi(true)}
-                      >
-                        Переробити розбір
-                      </Button>
-                    </Group>
-                  </Stack>
-                ) : (
-                  <Stack gap="sm" align="flex-start">
-                    <Text size="xs" c="dimmed" lh={1.5}>
-                      {aiVideoItem.platform === 'youtube'
-                        ? 'Gemini перегляне цей YouTube Short безпосередньо за посиланням (картинка + мова/звук) і розкладе, чому ролик зайшов чи просів.'
-                        : 'Програма тимчасово завантажить цей ролик у низькій вазі, передасть у Gemini для аналізу картинки й звуку та одразу видалить тимчасовий файл.'}
-                    </Text>
-                    <Button
-                      type="button"
-                      size="xs"
-                      leftSection={<Sparkles size={14} />}
-                      onClick={() => void handleGenerateVideoAi(false)}
-                    >
-                      Розібрати відео (картинка + звук)
-                    </Button>
-                  </Stack>
-                )}
-              </>
-            )}
-          </Stack>
-        )}
-      </Modal>
-
-      {/* Quick Tag & Note Modal */}
-      <Modal
-        opened={editingItem !== null}
+      <VideoTagEditorModal
+        item={editingItem}
+        allSelectableTags={allSelectableTags}
+        draftTags={draftTags}
+        draftCustomTag={draftCustomTag}
+        draftNote={draftNote}
+        draftFavorite={draftFavorite}
+        isSaving={isSavingAnnotation}
+        errorMessage={annotationError}
+        onChangeCustomTag={setDraftCustomTag}
+        onChangeNote={setDraftNote}
+        onToggleFavorite={() => setDraftFavorite((prev) => !prev)}
+        onToggleTag={toggleDraftTag}
+        onAddCustomTag={addCustomDraftTag}
         onClose={() => setEditingItem(null)}
-        centered
-        size="md"
-        title={
-          <Group gap={8}>
-            <Tag size={16} />
-            <Text fw={700} size="sm" lineClamp={1}>
-              {editingItem?.title ?? 'Теги та нотатка'}
-            </Text>
-          </Group>
-        }
-      >
-        <Stack gap="md">
-          <div>
-            <Text size="xs" fw={600} mb={6}>
-              Формати та тригери (натисніть, щоб обрати):
-            </Text>
-            <Group gap={6} wrap="wrap">
-              {allSelectableTags.map((tag) => {
-                const selected = draftTags.some(
-                  (t) => t.toLocaleLowerCase('uk-UA') === tag.toLocaleLowerCase('uk-UA'),
-                );
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    className={`obsidian-filter-chip ${selected ? 'is-active' : ''}`}
-                    aria-pressed={selected}
-                    onClick={() => toggleDraftTag(tag)}
-                  >
-                    #{tag}
-                  </button>
-                );
-              })}
-            </Group>
-          </div>
-
-          <Group gap="xs" align="flex-end">
-            <TextInput
-              flex={1}
-              size="xs"
-              label="Додати свій тег"
-              placeholder="Наприклад: провокація, реакція, дует..."
-              value={draftCustomTag}
-              onChange={(e) => setDraftCustomTag(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  addCustomDraftTag();
-                }
-              }}
-            />
-            <Button
-              type="button"
-              size="xs"
-              variant="default"
-              leftSection={<Plus size={13} />}
-              onClick={addCustomDraftTag}
-            >
-              Додати
-            </Button>
-          </Group>
-
-          <Textarea
-            size="xs"
-            minRows={3}
-            maxRows={5}
-            maxLength={500}
-            label="Чому зайшло або що спрацювало (для себе)"
-            placeholder="Наприклад: сильний хук у перші 2 сек, емоційна суперечка у заголовку..."
-            value={draftNote}
-            onChange={(e) => setDraftNote(e.currentTarget.value)}
-          />
-
-          <Group justify="space-between" align="center">
-            <Button
-              type="button"
-              size="xs"
-              variant={draftFavorite ? 'light' : 'subtle'}
-              color={draftFavorite ? 'yellow' : 'gray'}
-              leftSection={
-                <Star size={14} fill={draftFavorite ? '#fbbf24' : 'none'} />
-              }
-              onClick={() => setDraftFavorite((prev) => !prev)}
-            >
-              {draftFavorite ? 'У колекції зальотів' : 'Додати в колекцію ★'}
-            </Button>
-
-            <Group gap="xs">
-              <Button
-                type="button"
-                size="xs"
-                variant="default"
-                disabled={isSavingAnnotation}
-                onClick={() => setEditingItem(null)}
-              >
-                Скасувати
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                loading={isSavingAnnotation}
-                onClick={() => void handleSaveAnnotation()}
-              >
-                Зберегти
-              </Button>
-            </Group>
-          </Group>
-
-          {annotationError && (
-            <Text size="xs" c="red" role="alert">
-              {annotationError}
-            </Text>
-          )}
-        </Stack>
-      </Modal>
+        onSave={() => void handleSaveAnnotation()}
+      />
     </Stack>
   );
 }

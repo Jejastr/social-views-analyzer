@@ -2,6 +2,7 @@ import type {
   AccountOverview,
   Folder,
   StoredVideoRecord,
+  ViralPlaybookResult,
 } from '../types.js';
 import { formatCalendarDateUk } from './dateFilter.js';
 import {
@@ -194,4 +195,56 @@ export function sanitizeExportFilename(rawName: string): string {
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
   return cleaned.length > 0 ? cleaned : 'analiz-pereglyadiv';
+}
+
+export function buildViralBriefClipboardText(params: {
+  scopeTitle: string;
+  playbook: ViralPlaybookResult;
+  nowIso?: string;
+}): string {
+  const { scopeTitle, playbook, nowIso } = params;
+  const dateStr = formatDateTime(nowIso ?? new Date().toISOString());
+  const lines: string[] = [
+    `Формула хітів — ${scopeTitle} (${dateStr})`,
+    '',
+    'Головний принцип:',
+    playbook.formulaSummary,
+  ];
+
+  if (playbook.editingChecklist.length > 0) {
+    lines.push('', 'Чекліст перед публікацією:');
+    playbook.editingChecklist.forEach((step, idx) => {
+      lines.push(`${String(idx + 1)}. ${step}`);
+    });
+  }
+
+  if (playbook.viralQuestions.length > 0) {
+    lines.push('', 'Питання / перші фрази на старт:');
+    playbook.viralQuestions.forEach((q, idx) => {
+      lines.push(`${String(idx + 1)}. ${q.question} — ${q.why}`);
+    });
+  }
+
+  if (playbook.titleTemplates.length > 0) {
+    lines.push('', 'Шаблони заголовків і плашок:');
+    playbook.titleTemplates.forEach((t, idx) => {
+      lines.push(`${String(idx + 1)}. ${t.template} (приклад: «${t.example}»)`);
+    });
+  }
+
+  if (playbook.subtitleTips.length > 0) {
+    lines.push('', 'Субтитри та написи в кадрі:');
+    playbook.subtitleTips.forEach((tip) => {
+      lines.push(`• ${tip}`);
+    });
+  }
+
+  if (playbook.improvements.length > 0) {
+    lines.push('', 'Що покращити прямо зараз:');
+    playbook.improvements.forEach((imp) => {
+      lines.push(`• ${imp.area}: ${imp.action}`);
+    });
+  }
+
+  return lines.join('\n');
 }

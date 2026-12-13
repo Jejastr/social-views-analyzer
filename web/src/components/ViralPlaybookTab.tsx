@@ -30,6 +30,7 @@ import {
 } from '../api';
 import type {
   AnalyzedVideoItem,
+  CrossPostComparisonItem,
   GeminiModelId,
   Platform,
   StoredAiAnalysis,
@@ -37,6 +38,7 @@ import type {
 } from '../types';
 import { selectTopViralVideos } from '../utils/analyzerSelection';
 import { copyTextToClipboard } from '../utils/browserActions';
+import { buildViralBriefClipboardText } from '../utils/export';
 import {
   formatDateTime,
   formatNumber,
@@ -47,6 +49,7 @@ import type { ActiveFolderFilter } from './FolderSidebar';
 
 export interface ViralPlaybookTabProps {
   items: readonly AnalyzedVideoItem[];
+  crossPosts: readonly CrossPostComparisonItem[];
   scopeCacheKey: string;
   scopeTitle: string;
   activeFilter: ActiveFolderFilter;
@@ -94,6 +97,7 @@ function formatMultiplier(score: number): string {
 
 export function ViralPlaybookTab({
   items,
+  crossPosts,
   scopeCacheKey,
   scopeTitle,
   activeFilter,
@@ -114,12 +118,54 @@ export function ViralPlaybookTab({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [stopNotice, setStopNotice] = useState<string | null>(null);
   const [activeSubTab, setActiveSubTab] = useState<
-    'recipe' | 'hooks' | 'subtitles' | 'hits'
+    'recipe' | 'hooks' | 'subtitles' | 'hits' | 'crosspost'
   >('recipe');
+  const [visibleCrossPostCount, setVisibleCrossPostCount] = useState(25);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const cancelRef = useRef(false);
 
   const topViral = useMemo(() => selectTopViralVideos(items, 5), [items]);
+
+  const itemByKey = useMemo(() => {
+    const map = new Map<string, AnalyzedVideoItem>();
+    for (const item of items) {
+      map.set(`${String(item.accountId)}:${item.videoKey}`, item);
+    }
+    return map;
+  }, [items]);
+
+  const crossPostLeader = useMemo(() => {
+    if (crossPosts.length === 0) {
+      return null;
+    }
+    const wins = new Map<Platform, number>();
+    for (const group of crossPosts) {
+      wins.set(group.bestPlatform, (wins.get(group.bestPlatform) ?? 0) + 1);
+    }
+    let leader: Platform = crossPosts[0]?.bestPlatform ?? 'tiktok';
+    let maxWins = 0;
+    for (const [platform, count] of wins.entries()) {
+      if (count > maxWins) {
+        maxWins = count;
+        leader = platform;
+      }
+    }
+    return {
+      platform: leader,
+      label: PLATFORM_LABELS[leader],
+      percent: Math.round((maxWins / crossPosts.length) * 100),
+    };
+  }, [crossPosts]);
+
+  useEffect(() => {
+    setVisibleCrossPostCount(25);
+  }, [scopeCacheKey, crossPosts.length]);
+
+  useEffect(() => {
+    if (activeSubTab === 'crosspost' && crossPosts.length === 0) {
+      setActiveSubTab('recipe');
+    }
+  }, [activeSubTab, crossPosts.length]);
 
   useEffect(() => {
     let cancelled = false;
@@ -301,7 +347,30 @@ export function ViralPlaybookTab({
                 </Text>
               </div>
 
-              <Group gap="xs" wrap="nowrap">
+              <Group gap="xs" wrap="wrap">
+                {playbook && (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="light"
+                    color={copiedKey === 'brief' ? 'teal' : 'yellow'}
+                    leftSection={
+                      copiedKey === 'brief' ? <Check size={13} /> : <Copy size={13} />
+                    }
+                    onClick={() =>
+                      void handleCopy(
+                        'brief',
+                        buildViralBriefClipboardText({
+                          scopeTitle,
+                          playbook: playbook.result,
+                          nowIso: playbook.createdAt,
+                        }),
+                      )
+                    }
+                  >
+                    {copiedKey === 'brief' ? 'Скопійовано!' : 'Скопіювати бриф'}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="xs"
@@ -408,7 +477,8 @@ export function ViralPlaybookTab({
                   val === 'recipe' ||
                   val === 'hooks' ||
                   val === 'subtitles' ||
-                  val === 'hits'
+                  val === 'hits' ||
+                  val === 'crosspost'
                 ) {
                   setActiveSubTab(val);
                 }
@@ -418,10 +488,18 @@ export function ViralPlaybookTab({
                 { value: 'hooks', label: 'Питання і заголовки' },
                 { value: 'subtitles', label: 'Субтитри і покращення' },
                 { value: 'hits', label: `Топ хіти (${String(topViral.length)})` },
+                ...(crossPosts.length > 0
+                  ? [
+                      {
+                        value: 'crosspost',
+                        label: `Порівняння соцмереж (${String(crossPosts.length)})`,
+                      },
+                    ]
+                  : []),
               ]}
             />
 
-            {activeSubTab !== 'hits' && !playbook ? (
+            {activeSubTab !== 'hits' && activeSubTab !== 'crosspost' && !playbook ? (
               <div className="obsidian-ai-subbox">
                 <Text size="sm" fw={600}>
                   Готові вивести формулу ваших хітів?
@@ -632,6 +710,141 @@ export function ViralPlaybookTab({
                       </Button>
                     </div>
                   ))
+                )}
+              </Stack>
+            )}
+            {activeSubTab === 'crosspost' && (
+              <Stack gap="sm">
+                {crossPostLeader && (
+                  <div className="obsidian-ai-subbox">
+                    <Text size="xs" c="dimmed">
+                      <b>{crossPosts.length}</b> однакових відео знайдено на різних
+                      платформах ·{' '}
+                      <b style={{ color: 'var(--obsidian-positive)' }}>
+                        {crossPostLeader.label}
+                      </b>{' '}
+                      лідирує у <b>{crossPostLeader.percent}%</b> випадків.
+                    </Text>
+                  </div>
+                )}
+
+                {crossPosts.slice(0, visibleCrossPostCount).map((group, idx) => {
+                  const bestEntry = group.entries[0];
+                  const bestItem = bestEntry
+                    ? itemByKey.get(`${String(bestEntry.accountId)}:${bestEntry.videoKey}`)
+                    : undefined;
+                  const gapBadgeLabel =
+                    group.gapMultiplier !== null
+                      ? `${PLATFORM_LABELS[group.bestPlatform]} ×${
+                          group.gapMultiplier >= 10
+                            ? group.gapMultiplier.toFixed(0)
+                            : group.gapMultiplier.toFixed(1)
+                        }`
+                      : `${PLATFORM_LABELS[group.bestPlatform]} лідирує`;
+
+                  return (
+                    <div
+                      key={`${group.title}-${String(idx)}`}
+                      className="obsidian-ai-subbox"
+                    >
+                      <Group justify="space-between" align="flex-start" gap="xs" wrap="wrap">
+                        <Group gap={8} wrap="wrap" style={{ flex: 1, minWidth: 220 }}>
+                          <span className="obsidian-outlier-badge is-hit tabular-nums">
+                            {gapBadgeLabel}
+                          </span>
+                          <Text size="sm" fw={600}>
+                            {group.title}
+                          </Text>
+                        </Group>
+
+                        {bestItem && (
+                          <Button
+                            type="button"
+                            size="compact-xs"
+                            variant={bestItem.hasAiReview ? 'light' : 'subtle'}
+                            color={bestItem.hasAiReview ? 'yellow' : 'gray'}
+                            leftSection={<Sparkles size={12} />}
+                            onClick={() => onOpenVideoReview(bestItem)}
+                          >
+                            {bestItem.hasAiReview ? 'Розбір ✓' : 'AI-розбір'}
+                          </Button>
+                        )}
+                      </Group>
+
+                      <Group gap="xs" wrap="wrap" mt={4}>
+                        {group.entries.map((entry, entryIdx) => {
+                          const isWinner = entryIdx === 0;
+                          const label = (
+                            <Group gap={6} wrap="nowrap">
+                              <span
+                                className="color-dot"
+                                style={{ backgroundColor: PLATFORM_HEX[entry.platform] }}
+                                aria-hidden="true"
+                              />
+                              <Text size="xs" fw={isWinner ? 600 : 500}>
+                                {PLATFORM_LABELS[entry.platform]}:
+                              </Text>
+                              <Text
+                                size="xs"
+                                fw={700}
+                                className="tabular-nums"
+                                style={{
+                                  color: isWinner
+                                    ? 'var(--obsidian-positive)'
+                                    : 'var(--obsidian-muted)',
+                                }}
+                              >
+                                {formatNumber(entry.views)}
+                              </Text>
+                            </Group>
+                          );
+
+                          return entry.url ? (
+                            <a
+                              key={`${String(entry.accountId)}-${entry.videoKey}`}
+                              href={entry.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="obsidian-filter-chip"
+                              style={{ textDecoration: 'none' }}
+                            >
+                              {label}
+                            </a>
+                          ) : (
+                            <span
+                              key={`${String(entry.accountId)}-${entry.videoKey}`}
+                              className="obsidian-filter-chip"
+                            >
+                              {label}
+                            </span>
+                          );
+                        })}
+                      </Group>
+                    </div>
+                  );
+                })}
+
+                {crossPosts.length > visibleCrossPostCount && (
+                  <Group justify="center" gap="xs">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="default"
+                      onClick={() => setVisibleCrossPostCount((n) => n + 25)}
+                    >
+                      Показати ще {Math.min(25, crossPosts.length - visibleCrossPostCount)}{' '}
+                      (залишилось {crossPosts.length - visibleCrossPostCount})
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="subtle"
+                      color="gray"
+                      onClick={() => setVisibleCrossPostCount(crossPosts.length)}
+                    >
+                      Показати всі ({crossPosts.length})
+                    </Button>
+                  </Group>
                 )}
               </Stack>
             )}
