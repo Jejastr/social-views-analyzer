@@ -1,4 +1,32 @@
+import { execFile } from 'node:child_process';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
+
+const execFileAsync = promisify(execFile);
+
+let cachedAppVersion: string | null = null;
+function readAppVersion(): string {
+  if (cachedAppVersion !== null) {
+    return cachedAppVersion;
+  }
+  try {
+    const raw = readFileSync(resolve(process.cwd(), 'package.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { version?: unknown };
+    cachedAppVersion = typeof parsed.version === 'string' ? parsed.version : '0.0.0';
+  } catch {
+    cachedAppVersion = '0.0.0';
+  }
+  return cachedAppVersion;
+}
 
 import {
   checkYtDlpStatus,
@@ -32,6 +60,7 @@ export interface RegisterSystemRoutesDeps {
   checkYtDlpFn?: () => Promise<YtDlpStatus>;
   installYtDlpFn?: () => Promise<YtDlpStatus>;
   envFilePath?: string;
+  dbPath?: string;
 }
 
 function isValidSnapshotSource(value: unknown): value is SnapshotSource {
@@ -269,7 +298,7 @@ export function registerSystemRoutes(
   app: FastifyInstance,
   deps: RegisterSystemRoutesDeps,
 ): void {
-  const { repository, envFilePath } = deps;
+  const { repository, envFilePath, dbPath } = deps;
 
   app.get('/api/health', async () => ({
     status: 'ok',
@@ -442,4 +471,84 @@ export function registerSystemRoutes(
       }
     },
   );
+
+  app.get('/api/system/info', async () => {
+    const foldersCount = repository.listFolders().length;
+    const accounts = repository.listAccounts();
+    let snapshotsCount = 0;
+    for (const acc of accounts) {
+      snapshotsCount += repository.listSnapshotsByAccount(acc.id).length;
+    }
+
+    let dbSizeBytes = 0;
+    if (dbPath && dbPath !== ':memory:' && existsSync(dbPath)) {
+      try {
+        dbSizeBytes = statSync(dbPath).size;
+      } catch {
+        dbSizeBytes = 0;
+      }
+    }
+
+    const ytStatus = await getCachedYtDlpStatus();
+    return {
+      version: readAppVersion(),
+      foldersCount,
+      accountsCount: accounts.length,
+      snapshotsCount,
+      dbSizeBytes,
+      ytDlpInstalled: ytStatus.installed,
+    };
+  });
+
+  app.post('/api/backup/portable', async (request, reply) => {
+    const includeEnv = isRecord(request.body) && request.body.includeEnv === true;
+    const scriptPath = resolve(process.cwd(), 'scripts', 'export-portable.mjs');
+    if (!existsSync(scriptPath)) {
+      return reply.code(500).send({
+        error: {
+          code: 'EXPORT_SCRIPT_MISSING',
+          userMessageUk: 'Скрипт створення переносного архіву не знайдено.',
+        },
+      });
+    }
+
+    const tempOutDir = mkdtempSync(join(tmpdir(), 'sva-zip-'));
+    try {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const args = [scriptPath, '--output-dir', tempOutDir];
+      if (dbPath && dbPath !== ':memory:' && existsSync(dbPath)) {
+        args.push('--db-path', resolve(dbPath));
+      }
+      if (includeEnv) {
+        args.push('--include-env');
+      }
+
+      await execFileAsync(process.execPath, args, {
+        cwd: process.cwd(),
+        timeout: 60_000,
+      });
+
+      const filename = `SocialViewsAnalyzer-Portable-${todayIso}.zip`;
+      const zipPath = join(tempOutDir, filename);
+      if (!existsSync(zipPath)) {
+        throw new Error('Архів не було створено.');
+      }
+
+      const zipBuffer = readFileSync(zipPath);
+      return reply
+        .header('Content-Type', 'application/zip')
+        .header('Content-Disposition', `attachment; filename="${filename}"`)
+        .send(zipBuffer);
+    } catch {
+      return reply.code(500).send({
+        error: {
+          code: 'PORTABLE_EXPORT_FAILED',
+          userMessageUk:
+            'Не вдалося зібрати переносний ZIP-архів. Спробуйте ще раз або запустіть export-for-transfer.cmd.',
+        },
+      });
+    } finally {
+      rmSync(tempOutDir, { recursive: true, force: true });
+    }
+  });
 }

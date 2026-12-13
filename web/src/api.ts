@@ -19,6 +19,7 @@ import type {
   SnapshotRecord,
   StoredAiAnalysis,
   StoredVideoRecord,
+  SystemInfoResponse,
   UpsertVideoAnnotationInput,
   VideoAiReviewResult,
   VideoAnnotationRecord,
@@ -271,6 +272,54 @@ export function restoreBackupData(
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export function fetchSystemInfo(): Promise<SystemInfoResponse> {
+  return requestJson<SystemInfoResponse>('/api/system/info');
+}
+
+export async function downloadPortableZip(
+  includeEnv: boolean,
+): Promise<{ filename: string; sizeBytes: number }> {
+  const response = await fetch('/api/backup/portable', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ includeEnv }),
+  });
+
+  if (!response.ok) {
+    let errorDetail: ApiErrorDetail = {
+      code: 'HTTP_ERROR',
+      userMessageUk: 'Не вдалося зібрати переносний архів. Спробуйте ще раз.',
+    };
+    try {
+      const parsed = (await response.json()) as { error?: ApiErrorDetail };
+      if (parsed.error && typeof parsed.error.userMessageUk === 'string') {
+        errorDetail = parsed.error;
+      }
+    } catch {
+      // Ignore invalid error JSON
+    }
+    throw new ApiRequestError(response.status, errorDetail);
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename="([^"]+)"/.exec(disposition);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const filename = match?.[1] ?? `SocialViewsAnalyzer-Portable-${todayIso}.zip`;
+
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  anchor.style.display = 'none';
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+
+  return { filename, sizeBytes: blob.size };
 }
 
 export function fetchContentAnalyzer(

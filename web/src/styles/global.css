@@ -1393,3 +1393,32 @@ body {
 .obsidian-subtabs-scroll > * {
   flex-shrink: 0;
 }
+
+/* v2.6 Clickable platform legend pills in GlobalStatsBar */
+.obsidian-platform-legend-btn {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.obsidian-platform-legend-btn:hover {
+  background-color: var(--obsidian-subtle);
+  border-color: var(--obsidian-border);
+}
+
+.obsidian-platform-legend-btn.is-active {
+  background-color: var(--obsidian-subtle);
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.obsidian-platform-legend-btn:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 1px;
+}

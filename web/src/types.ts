@@ -333,3 +333,12 @@ export interface MetaSettingsView {
   hasGeminiApiKey: boolean;
   geminiModel: GeminiModelId;
 }
+
+export interface SystemInfoResponse {
+  version: string;
+  foldersCount: number;
+  accountsCount: number;
+  snapshotsCount: number;
+  dbSizeBytes: number;
+  ytDlpInstalled: boolean;
+}

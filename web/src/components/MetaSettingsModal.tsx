@@ -14,6 +14,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import {
+  Archive,
   Download,
   ExternalLink,
   HardDrive,
@@ -31,12 +32,14 @@ import {
 } from 'react';
 
 import {
+  downloadPortableZip,
   exportBackupData,
   fetchMetaSettings,
+  fetchSystemInfo,
   restoreBackupData,
   saveMetaSettings,
 } from '../api';
-import type { BackupPayload, GeminiModelId } from '../types';
+import type { BackupPayload, GeminiModelId, SystemInfoResponse } from '../types';
 import { triggerJsonDownload } from '../utils/browserActions';
 
 export type SettingsModalTab = 'backup' | 'ai' | 'sources';
@@ -90,7 +93,10 @@ export function MetaSettingsModal({
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isExportingBackup, setIsExportingBackup] = useState(false);
+  const [isExportingPortable, setIsExportingPortable] = useState(false);
+  const [includeEnvInPortable, setIncludeEnvInPortable] = useState(false);
   const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+  const [systemInfo, setSystemInfo] = useState<SystemInfoResponse | null>(null);
   const [pendingBackup, setPendingBackup] = useState<BackupPayload | null>(null);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
 
@@ -119,6 +125,7 @@ export function MetaSettingsModal({
     setErrorMessage(null);
     setPendingBackup(null);
     setBackupNotice(null);
+    setIncludeEnvInPortable(false);
     setNewYtKey('');
     setClearYtKey(false);
     setNewMetaToken('');
@@ -148,6 +155,12 @@ export function MetaSettingsModal({
         );
       })
       .finally(() => setIsLoading(false));
+
+    fetchSystemInfo()
+      .then((info) => setSystemInfo(info))
+      .catch(() => {
+        // Optional diagnostics strip
+      });
   }, [opened, initialTab]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
@@ -208,6 +221,25 @@ export function MetaSettingsModal({
       );
     } finally {
       setIsExportingBackup(false);
+    }
+  };
+
+  const handleDownloadPortableZip = async (): Promise<void> => {
+    setErrorMessage(null);
+    setBackupNotice(null);
+    setIsExportingPortable(true);
+    try {
+      const result = await downloadPortableZip(includeEnvInPortable);
+      const sizeKb = (result.sizeBytes / 1024).toFixed(0);
+      setBackupNotice(`Архів збережено: ${result.filename} (${sizeKb} КБ).`);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : 'Не вдалося завантажити переносний архів.',
+      );
+    } finally {
+      setIsExportingPortable(false);
     }
   };
 
@@ -387,6 +419,16 @@ export function MetaSettingsModal({
 
             <Tabs.Panel value="backup">
               <Stack gap="sm">
+                {systemInfo && (
+                  <Text size="xs" c="dimmed" className="tabular-nums">
+                    Версія v{systemInfo.version} · {systemInfo.accountsCount} стор. ·{' '}
+                    {systemInfo.snapshotsCount} підрахунків
+                    {systemInfo.dbSizeBytes > 0
+                      ? ` · ${(systemInfo.dbSizeBytes / (1024 * 1024)).toFixed(2)} МБ`
+                      : ''}
+                  </Text>
+                )}
+
                 <Text size="xs" c="dimmed" lh={1.5}>
                   Зберігає всі папки, сторінки, проєкти, нотатки, теги, AI-кеш та історію
                   підрахунків в один файл <code>.json</code> (без ваших API-ключів).
@@ -399,7 +441,7 @@ export function MetaSettingsModal({
                     variant="light"
                     leftSection={<Download size={14} />}
                     loading={isExportingBackup}
-                    disabled={isRestoringBackup}
+                    disabled={isRestoringBackup || isExportingPortable}
                     onClick={() => void handleExportBackup()}
                   >
                     Зберегти копію
@@ -410,7 +452,7 @@ export function MetaSettingsModal({
                     size="xs"
                     variant="default"
                     leftSection={<Upload size={14} />}
-                    disabled={isExportingBackup || isRestoringBackup}
+                    disabled={isExportingBackup || isRestoringBackup || isExportingPortable}
                     onClick={() => fileInputRef.current?.click()}
                   >
                     Відновити з файлу
@@ -424,6 +466,43 @@ export function MetaSettingsModal({
                     onChange={(e) => void handleBackupFileSelected(e)}
                   />
                 </Group>
+
+                <div
+                  style={{
+                    borderTop: '1px solid var(--obsidian-border)',
+                    paddingTop: 12,
+                  }}
+                >
+                  <Stack gap="xs">
+                    <Text size="xs" fw={600}>
+                      Перенесення на інший ПК (.zip)
+                    </Text>
+                    <Text size="xs" c="dimmed" lh={1.5}>
+                      Збирає легкий ZIP-архів із програмою та базою даних — на новому
+                      пристрої достатньо розпакувати й запустити <code>start.cmd</code>.
+                    </Text>
+                    <Checkbox
+                      size="xs"
+                      label="Включити мої API-ключі (.env) у ZIP"
+                      checked={includeEnvInPortable}
+                      disabled={isExportingPortable || isRestoringBackup}
+                      onChange={(e) => setIncludeEnvInPortable(e.currentTarget.checked)}
+                    />
+                    <Group gap="xs">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="default"
+                        leftSection={<Archive size={14} />}
+                        loading={isExportingPortable}
+                        disabled={isExportingBackup || isRestoringBackup}
+                        onClick={() => void handleDownloadPortableZip()}
+                      >
+                        Завантажити архів (.zip)
+                      </Button>
+                    </Group>
+                  </Stack>
+                </div>
 
                 {backupNotice && (
                   <Text size="xs" c="teal">
