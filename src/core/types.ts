@@ -164,6 +164,7 @@ export interface BackupPayload {
   folders: Folder[];
   accounts: Account[];
   snapshots: BackupSnapshotEntry[];
+  annotations?: VideoAnnotationRecord[];
 }
 
 export interface BackupRestoreSummary {
@@ -171,4 +172,90 @@ export interface BackupRestoreSummary {
   accountsCount: number;
   snapshotsCount: number;
   videosCount: number;
+}
+
+export type VideoPerformanceTier = 'hit' | 'normal' | 'underperform';
+
+export interface VideoAnnotationRecord {
+  accountId: number;
+  videoKey: string;
+  tags: string[];
+  note: string;
+  isFavorite: boolean;
+  updatedAt: string;
+}
+
+export interface UpsertVideoAnnotationInput {
+  accountId: number;
+  videoKey: string;
+  tags: readonly string[];
+  note: string;
+  isFavorite: boolean;
+}
+
+export interface AnalyzedVideoItem {
+  videoKey: string;
+  accountId: number;
+  accountName: string;
+  platform: Platform;
+  folderId: number | null;
+  projectName: string | null;
+  title: string | null;
+  url: string | null;
+  views: number;
+  publishedAt: string | null;
+  isPinned: boolean;
+  channelMedianViews: number;
+  outlierScore: number;
+  tier: VideoPerformanceTier;
+  titleWordCount: number;
+  tags: string[];
+  note: string;
+  isFavorite: boolean;
+}
+
+export interface TagPerformanceStat {
+  tag: string;
+  videoCount: number;
+  medianViews: number;
+  averageViews: number;
+  averageOutlierScore: number;
+  hitCount: number;
+  hitRatePercent: number;
+}
+
+export interface TitleLengthBucketStat {
+  bucket: 'short' | 'medium' | 'long';
+  labelUk: string;
+  videoCount: number;
+  medianViews: number;
+  averageOutlierScore: number;
+  hitRatePercent: number;
+}
+
+export interface ContentAnalyzerSummary {
+  totalVideos: number;
+  hitCount: number;
+  normalCount: number;
+  underperformCount: number;
+  favoriteCount: number;
+  annotatedCount: number;
+  medianViews: number;
+  topOutlier: {
+    title: string | null;
+    url: string | null;
+    views: number;
+    outlierScore: number;
+    accountName: string;
+    platform: Platform;
+  } | null;
+}
+
+export interface ContentAnalyzerResponse {
+  items: AnalyzedVideoItem[];
+  summary: ContentAnalyzerSummary;
+  tagStats: TagPerformanceStat[];
+  titleLengthStats: TitleLengthBucketStat[];
+  availableTags: string[];
+  undatedVideoCount: number;
 }

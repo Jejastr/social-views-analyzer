@@ -93,5 +93,18 @@ export function initializeSchema(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_videos_snapshot_position
       ON videos(snapshot_id, position ASC);
+
+    CREATE TABLE IF NOT EXISTS video_annotations (
+      account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      video_key TEXT NOT NULL,
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      note TEXT NOT NULL DEFAULT '',
+      is_favorite INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (account_id, video_key)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_video_annotations_account
+      ON video_annotations(account_id);
   `);
 }

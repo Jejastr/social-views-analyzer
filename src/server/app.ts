@@ -29,6 +29,7 @@ import {
   type StoredVideoRecord,
   type UpdateAccountInput,
   type UpdateFolderInput,
+  type VideoAnnotationRecord,
   type VideoEntry,
 } from '../core/types.js';
 import { AnalyticsRepository } from '../db/repository.js';
@@ -204,6 +205,37 @@ function parseBackupPayload(raw: unknown): BackupPayload | null {
     });
   }
 
+  const annotations: VideoAnnotationRecord[] = [];
+  if (raw.annotations !== undefined) {
+    if (!Array.isArray(raw.annotations)) {
+      return null;
+    }
+    for (const item of raw.annotations) {
+      if (
+        !isRecord(item) ||
+        typeof item.accountId !== 'number' ||
+        !Number.isInteger(item.accountId) ||
+        typeof item.videoKey !== 'string' ||
+        item.videoKey.trim().length === 0 ||
+        !Array.isArray(item.tags) ||
+        typeof item.note !== 'string' ||
+        typeof item.isFavorite !== 'boolean' ||
+        typeof item.updatedAt !== 'string'
+      ) {
+        return null;
+      }
+      const tags = item.tags.filter((t): t is string => typeof t === 'string');
+      annotations.push({
+        accountId: item.accountId,
+        videoKey: item.videoKey,
+        tags,
+        note: item.note,
+        isFavorite: item.isFavorite,
+        updatedAt: item.updatedAt,
+      });
+    }
+  }
+
   return {
     format: 'social-views-analyzer-backup',
     version: 1,
@@ -211,6 +243,7 @@ function parseBackupPayload(raw: unknown): BackupPayload | null {
     folders,
     accounts,
     snapshots,
+    ...(raw.annotations !== undefined ? { annotations } : {}),
   };
 }
 
@@ -1112,6 +1145,143 @@ export async function buildServer(
       return reply.code(204).send();
     },
   );
+
+  app.get<{
+    Querystring: {
+      from?: string;
+      to?: string;
+      folderId?: string;
+      accountId?: string;
+      platform?: string;
+    };
+  }>('/api/analyzer', async (request, reply) => {
+    const rawFrom =
+      typeof request.query.from === 'string' ? request.query.from.trim() : undefined;
+    const rawTo =
+      typeof request.query.to === 'string' ? request.query.to.trim() : undefined;
+    const from = rawFrom && rawFrom.length > 0 ? rawFrom : undefined;
+    const to = rawTo && rawTo.length > 0 ? rawTo : undefined;
+
+    if (
+      (from !== undefined && !isIsoCalendarDate(from)) ||
+      (to !== undefined && !isIsoCalendarDate(to))
+    ) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Некоректний формат дати періоду (очікується РРРР-ММ-ДД).',
+        },
+      });
+    }
+
+    let folderId: number | 'unassigned' | undefined;
+    const rawFolder = request.query.folderId?.trim();
+    if (rawFolder && rawFolder.length > 0) {
+      if (rawFolder === 'unassigned') {
+        folderId = 'unassigned';
+      } else {
+        const parsedFolder = parsePositiveId(rawFolder);
+        if (parsedFolder === null) {
+          return reply.code(400).send({
+            error: {
+              code: 'VALIDATION_ERROR',
+              userMessageUk: 'Некоректний ідентифікатор папки.',
+            },
+          });
+        }
+        folderId = parsedFolder;
+      }
+    }
+
+    let accountId: number | undefined;
+    const rawAccount = request.query.accountId?.trim();
+    if (rawAccount && rawAccount.length > 0) {
+      const parsedAcc = parsePositiveId(rawAccount);
+      if (parsedAcc === null) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk: 'Некоректний ідентифікатор сторінки.',
+          },
+        });
+      }
+      accountId = parsedAcc;
+    }
+
+    let platform: Platform | undefined;
+    const rawPlatform = request.query.platform?.trim();
+    if (rawPlatform && rawPlatform.length > 0) {
+      if (!isValidPlatform(rawPlatform)) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk: 'Непідтримувана соцмережа у фільтрі.',
+          },
+        });
+      }
+      platform = rawPlatform;
+    }
+
+    return repository.getContentAnalyzerReport({
+      ...(from !== undefined ? { from } : {}),
+      ...(to !== undefined ? { to } : {}),
+      ...(folderId !== undefined ? { folderId } : {}),
+      ...(accountId !== undefined ? { accountId } : {}),
+      ...(platform !== undefined ? { platform } : {}),
+    });
+  });
+
+  app.put('/api/analyzer/annotations', async (request, reply) => {
+    if (!isRecord(request.body)) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Некоректні дані нотатки відео.',
+        },
+      });
+    }
+
+    const accountId = parsePositiveId(request.body.accountId);
+    const rawKey = request.body.videoKey;
+    const rawTags = request.body.tags;
+    const rawNote = request.body.note;
+    const rawFav = request.body.isFavorite;
+
+    if (
+      accountId === null ||
+      typeof rawKey !== 'string' ||
+      rawKey.trim().length === 0 ||
+      !Array.isArray(rawTags) ||
+      !rawTags.every((t) => typeof t === 'string') ||
+      typeof rawNote !== 'string' ||
+      typeof rawFav !== 'boolean'
+    ) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Перевірте поля тегів та нотатки відео.',
+        },
+      });
+    }
+
+    if (repository.getAccountById(accountId) === null) {
+      return reply.code(404).send({
+        error: {
+          code: 'NOT_FOUND',
+          userMessageUk: 'Сторінку не знайдено.',
+        },
+      });
+    }
+
+    const saved = repository.upsertVideoAnnotation({
+      accountId,
+      videoKey: rawKey,
+      tags: rawTags,
+      note: rawNote,
+      isFavorite: rawFav,
+    });
+    return reply.code(200).send(saved);
+  });
 
   const staticDir = options.staticDir ?? resolve(process.cwd(), 'web', 'dist');
   const hasBuiltFrontend = existsSync(join(staticDir, 'index.html'));
