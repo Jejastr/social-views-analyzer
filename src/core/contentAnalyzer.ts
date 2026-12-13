@@ -383,7 +383,7 @@ function computeHitStats(items: readonly AnalyzedVideoItem[]): {
 
 export function computeAutoInsights(
   items: readonly AnalyzedVideoItem[],
-  titleLengthStats: readonly TitleLengthBucketStat[],
+  _titleLengthStats?: readonly TitleLengthBucketStat[],
 ): AutoInsightItem[] {
   if (items.length < 4) {
     return [];
@@ -391,68 +391,7 @@ export function computeAutoInsights(
 
   const insights: AutoInsightItem[] = [];
 
-  // 1. Short vs Long titles
-  const shortStat = titleLengthStats.find((s) => s.bucket === 'short');
-  const longStat = titleLengthStats.find((s) => s.bucket === 'long');
-  if (shortStat && longStat && shortStat.videoCount >= 3 && longStat.videoCount >= 3) {
-    if (
-      shortStat.hitRatePercent >= longStat.hitRatePercent + 3 ||
-      shortStat.averageOutlierScore >= longStat.averageOutlierScore + 0.5
-    ) {
-      insights.push({
-        id: 'title-length',
-        kind: 'positive',
-        title: 'Короткі підписи (1–3 слова) дають більше зальотів',
-        detail: `У вас ${String(shortStat.hitRatePercent)}% зальотів (${String(shortStat.averageOutlierScore)}×) на коротких назвах проти ${String(longStat.hitRatePercent)}% (${String(longStat.averageOutlierScore)}×) на довгих (8+ слів).`,
-      });
-    } else if (
-      longStat.hitRatePercent >= shortStat.hitRatePercent + 3 ||
-      longStat.averageOutlierScore >= shortStat.averageOutlierScore + 0.5
-    ) {
-      insights.push({
-        id: 'title-length',
-        kind: 'positive',
-        title: 'Довші підписи з контекстом працюють краще',
-        detail: `Назви з 8+ слів дають ${String(longStat.hitRatePercent)}% зальотів (${String(longStat.averageOutlierScore)}×) проти ${String(shortStat.hitRatePercent)}% на коротких (1–3 слова).`,
-      });
-    }
-  }
-
-  // 2. Questions & Ellipsis hooks (?, …, ...)
-  const hookItems = items.filter(
-    (it) => it.title !== null && /(\?|…|\.\.\.)/.test(it.title),
-  );
-  const plainItems = items.filter(
-    (it) => it.title !== null && !/(\?|…|\.\.\.)/.test(it.title),
-  );
-  if (hookItems.length >= 3 && plainItems.length >= 3) {
-    const hookStat = computeHitStats(hookItems);
-    const plainStat = computeHitStats(plainItems);
-    if (hookStat.hitPercent >= plainStat.hitPercent + 3) {
-      insights.push({
-        id: 'hook-punctuation',
-        kind: 'positive',
-        title: 'Питання (?) та інтрига (…) дають більше зальотів',
-        detail: `${String(hookStat.hitPercent)}% зальотів (${String(hookStat.avgScore)}× у середньому) проти ${String(plainStat.hitPercent)}% (${String(plainStat.avgScore)}×) у звичайних назв.`,
-      });
-    } else if (hookStat.avgScore >= plainStat.avgScore + 0.6) {
-      insights.push({
-        id: 'hook-punctuation',
-        kind: 'positive',
-        title: 'Питання (?) та інтрига (…) дають сильніші піки',
-        detail: `Середній індекс таких роликів — ${String(hookStat.avgScore)}× проти ${String(plainStat.avgScore)}× у звичайних назв (зальоти: ${String(hookStat.hitPercent)}% vs ${String(plainStat.hitPercent)}%).`,
-      });
-    } else if (plainStat.hitPercent >= hookStat.hitPercent + 5) {
-      insights.push({
-        id: 'hook-punctuation',
-        kind: 'info',
-        title: 'Прямі назви без знаків питання заходять стабільніше',
-        detail: `Звичайні підписи дають ${String(plainStat.hitPercent)}% зальотів проти ${String(hookStat.hitPercent)}% у заголовків із «?» чи «…».`,
-      });
-    }
-  }
-
-  // 3. Cross-platform hit rate comparison
+  // Cross-platform hit rate comparison
   const platformGroups = PLATFORMS.map((p) => ({
     platform: p,
     stat: computeHitStats(items.filter((i) => i.platform === p)),
@@ -519,4 +458,85 @@ export function computeAutoInsights(
   }
 
   return insights.slice(0, 4);
+}
+
+export interface ScopeVideoSelection {
+  hits: AnalyzedVideoItem[];
+  underperformers: AnalyzedVideoItem[];
+  ordered: Array<{ item: AnalyzedVideoItem; role: 'hit' | 'underperform' }>;
+}
+
+function normalizeDedupTitle(title: string | null): string | null {
+  if (!title) {
+    return null;
+  }
+  const normalized = title.toLocaleLowerCase('uk-UA').replace(/\s+/g, ' ').trim();
+  return normalized.length >= 6 ? normalized : null;
+}
+
+export function selectVideosForScopeReview(
+  items: readonly AnalyzedVideoItem[],
+  maxHits = 4,
+  maxUnderperform = 2,
+): ScopeVideoSelection {
+  const candidates = items.filter(
+    (item) => typeof item.url === 'string' && item.url.trim().length > 0,
+  );
+  if (candidates.length === 0) {
+    return { hits: [], underperformers: [], ordered: [] };
+  }
+
+  const seenIds = new Set<string>();
+  const seenTitles = new Set<string>();
+
+  const tryPick = (item: AnalyzedVideoItem): boolean => {
+    const uniqueKey = `${String(item.accountId)}:${item.videoKey}`;
+    if (seenIds.has(uniqueKey)) {
+      return false;
+    }
+    const dedupTitle = normalizeDedupTitle(item.title);
+    if (dedupTitle !== null && seenTitles.has(dedupTitle)) {
+      return false;
+    }
+    seenIds.add(uniqueKey);
+    if (dedupTitle !== null) {
+      seenTitles.add(dedupTitle);
+    }
+    return true;
+  };
+
+  const hits: AnalyzedVideoItem[] = [];
+  const strongest = [...candidates]
+    .filter((item) => item.views > 0)
+    .sort((a, b) => b.outlierScore - a.outlierScore || b.views - a.views);
+
+  for (const item of strongest) {
+    if (hits.length >= maxHits) {
+      break;
+    }
+    if (tryPick(item)) {
+      hits.push(item);
+    }
+  }
+
+  const underperformers: AnalyzedVideoItem[] = [];
+  const weakest = [...candidates].sort(
+    (a, b) => a.outlierScore - b.outlierScore || a.views - b.views,
+  );
+
+  for (const item of weakest) {
+    if (underperformers.length >= maxUnderperform) {
+      break;
+    }
+    if (tryPick(item)) {
+      underperformers.push(item);
+    }
+  }
+
+  const ordered: Array<{ item: AnalyzedVideoItem; role: 'hit' | 'underperform' }> = [
+    ...hits.map((item) => ({ item, role: 'hit' as const })),
+    ...underperformers.map((item) => ({ item, role: 'underperform' as const })),
+  ];
+
+  return { hits, underperformers, ordered };
 }

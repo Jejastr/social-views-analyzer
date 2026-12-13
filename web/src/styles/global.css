@@ -1370,3 +1370,14 @@ body {
   outline: 2px solid #fbbf24;
   outline-offset: 1px;
 }
+
+.sidebar-footer-btn {
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+.sidebar-footer-btn .mantine-Button-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

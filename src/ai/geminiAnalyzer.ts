@@ -10,6 +10,7 @@ import {
   type AnalyzedVideoItem,
   type ContentAnalyzerResponse,
   type GeminiModelId,
+  type ReviewedVideoDigest,
   type ScopeAiSummaryResult,
   type VideoAiReviewResult,
 } from '../core/types.js';
@@ -203,6 +204,7 @@ const SCOPE_SUMMARY_SCHEMA = {
 const VIDEO_REVIEW_SCHEMA = {
   type: 'object',
   properties: {
+    coreTopic: { type: 'string' },
     hookFirst3Sec: { type: 'string' },
     baitTrigger: { type: 'string' },
     retentionNotes: { type: 'string' },
@@ -214,6 +216,7 @@ const VIDEO_REVIEW_SCHEMA = {
     },
   },
   required: [
+    'coreTopic',
     'hookFirst3Sec',
     'baitTrigger',
     'retentionNotes',
@@ -282,7 +285,13 @@ function validateVideoReview(raw: unknown): VideoAiReviewResult {
         .slice(0, 5)
     : [];
 
+  const coreTopic =
+    typeof raw.coreTopic === 'string' && raw.coreTopic.trim().length > 0
+      ? raw.coreTopic.trim()
+      : undefined;
+
   return {
+    ...(coreTopic !== undefined ? { coreTopic } : {}),
     hookFirst3Sec: raw.hookFirst3Sec.trim(),
     baitTrigger: raw.baitTrigger.trim(),
     retentionNotes: raw.retentionNotes.trim(),
@@ -383,15 +392,50 @@ export async function analyzeScopeWithGemini(params: {
   preferredModel: GeminiModelId;
   scopeTitle: string;
   report: ContentAnalyzerResponse;
+  reviewedVideos?: readonly ReviewedVideoDigest[];
 }): Promise<ModelExecutionResult<ScopeAiSummaryResult>> {
-  const { apiKey, preferredModel, scopeTitle, report } = params;
+  const { apiKey, preferredModel, scopeTitle, report, reviewedVideos = [] } = params;
   const ai = new GoogleGenAI({ apiKey });
+
+  const formatReviewedEntry = (entry: ReviewedVideoDigest) => ({
+    label: entry.title ?? '(без назви)',
+    platform: entry.platform,
+    account: entry.accountName,
+    views: entry.views,
+    outlierScore: entry.outlierScore,
+    coreTopic: entry.review.coreTopic ?? null,
+    hookFirst3Sec: entry.review.hookFirst3Sec,
+    baitTrigger: entry.review.baitTrigger,
+    retentionNotes: entry.review.retentionNotes,
+    weakSpot: entry.review.weakSpot,
+    howToRepeat: entry.review.howToRepeat,
+  });
+
+  const sortedReviews = [...reviewedVideos].sort(
+    (a, b) => b.outlierScore - a.outlierScore || b.views - a.views,
+  );
+  const watchedHits: ReviewedVideoDigest[] = [];
+  const watchedUnderperformers: ReviewedVideoDigest[] = [];
+
+  for (const entry of sortedReviews) {
+    if (
+      entry.tier === 'hit' ||
+      (entry.tier === 'normal' && entry.outlierScore >= 1.0 && watchedHits.length < 4)
+    ) {
+      watchedHits.push(entry);
+    } else {
+      watchedUnderperformers.push(entry);
+    }
+  }
+  watchedUnderperformers.sort(
+    (a, b) => a.outlierScore - b.outlierScore || a.views - b.views,
+  );
 
   const hits = report.items
     .filter((i) => i.views > 0)
-    .slice(0, 25)
+    .slice(0, 15)
     .map((i) => ({
-      title: i.title ?? '(без назви)',
+      label: i.title ?? '(без назви)',
       views: i.views,
       outlierScore: i.outlierScore,
       platform: i.platform,
@@ -402,9 +446,9 @@ export async function analyzeScopeWithGemini(params: {
 
   const underperformers = [...report.items]
     .sort((a, b) => a.outlierScore - b.outlierScore || a.views - b.views)
-    .slice(0, 20)
+    .slice(0, 10)
     .map((i) => ({
-      title: i.title ?? '(без назви)',
+      label: i.title ?? '(без назви)',
       views: i.views,
       outlierScore: i.outlierScore,
       platform: i.platform,
@@ -414,21 +458,26 @@ export async function analyzeScopeWithGemini(params: {
   const payloadContext = JSON.stringify({
     scopeTitle,
     summary: report.summary,
-    titleLengthStats: report.titleLengthStats,
     autoInsights: report.autoInsights,
-    topPerformers: hits,
-    bottomPerformers: underperformers,
+    watchedHits: watchedHits.map(formatReviewedEntry),
+    watchedUnderperformers: watchedUnderperformers.map(formatReviewedEntry),
+    topPerformersStats: hits,
+    bottomPerformersStats: underperformers,
   });
 
   const systemInstruction =
-    'Ти — лаконічний практичний аналітик коротких відео (TikTok, YouTube Shorts, Reels). Пиши живою, стислою українською мовою без води, канцеляриту, емодзі та довгих простирадл. Опирайся ВИКЛЮЧНО на реальні дані. Поверни JSON строго за схемою.';
+    'Ти — практичний аналітик і режисер коротких відео (TikTok, YouTube Shorts, Reels). Аналізуй САМЕ ЗМІСТ ВІДЕО (про що там говорять, суть конфлікту чи тези, перші 0–3 секунди, подачу, ритм монтажу й утримання). КАТЕГОРИЧНО ЗАБОРОНЕНО аналізувати підписи або заголовки роликів, їхню довжину, кількість слів чи знаки пунктуації («?», «…») — підписи є вторинними. Пиши живою, стислою українською мовою без води, канцеляриту й емодзі. Опирайся ВИКЛЮЧНО на реальні дані. Поверни JSON строго за схемою.';
 
-  const userPrompt = `Проаналізуй зріз "${scopeTitle}" і сформуй максимально стислий, практичний висновок для автора:\n` +
-    `1) verdict: рівно 2 короткі речення (до 240 символів) — головна причина зальотів і просідань.\n` +
-    `2) whatWorks: рівно 3 найсильніші патерни. Поле pattern — коротка теза (до 60 символів); поле evidence — 1 коротке речення (до 150 символів) з 1–2 прикладами назв і переглядів.\n` +
-    `3) whatFails: 2–3 головні причини просідання. Поле issue — до 60 символів; evidence — 1 коротке речення (до 150 символів).\n` +
-    `4) nextIdeas: 5 готових ідей (title — короткий заголовок; why — 1 коротке речення до 130 символів про хук 0–3 сек і тригер).\n` +
-    `5) actionPlan: рівно 3 короткі конкретні кроки на тиждень (до 130 символів кожен).\n\nДані:\n${payloadContext}`;
+  const userPrompt =
+    `Проаналізуй зріз "${scopeTitle}" на основі реально переглянутих відео (watchedHits vs watchedUnderperformers) та статистики, і сформуй максимально стислий, практичний висновок для автора:\n` +
+    (reviewedVideos.length > 0
+      ? `У пріоритеті — порівняй зміст, теми (coreTopic), перші 0–3 секунди (hookFirst3Sec), тригери (baitTrigger), утримання (retentionNotes) і слабкі місця (weakSpot) у watchedHits проти watchedUnderperformers.\n`
+      : '') +
+    `1) verdict: рівно 2 короткі речення (до 240 символів) — які теми, хуки 0–3 сек і подача у самих відео дають зальоти, а що тягне ролики вниз.\n` +
+    `2) whatWorks: рівно 3 найсильніші змістові патерни з відео. Поле pattern — коротка теза (до 60 символів); поле evidence — 1 коротке речення (до 150 символів) про те, що саме спрацювало у відео (тема, фраза, емоція, подача).\n` +
+    `3) whatFails: 2–3 головні причини просідання в самих роликах (не згадуй підписи/заголовки). Поле issue — до 60 символів; evidence — 1 коротке речення (до 150 символів).\n` +
+    `4) nextIdeas: 5 готових ідей (title — конкретна тема або сюжет наступного ролика, що зняти чи нарізати; why — 1 коротке речення до 130 символів про конкретну першу фразу чи хук 0–3 сек і тригер).\n` +
+    `5) actionPlan: рівно 3 короткі конкретні кроки для зйомки/монтажу на тиждень (до 130 символів кожен).\n\nДані:\n${payloadContext}`;
 
   return executeWithModelFallback(preferredModel, async (model) => {
     const interaction = await ai.interactions.create({
@@ -442,7 +491,13 @@ export async function analyzeScopeWithGemini(params: {
       },
     });
     const parsed = parseJsonResponse(interaction.output_text);
-    return validateScopeSummary(parsed);
+    const validated = validateScopeSummary(parsed);
+    return {
+      ...validated,
+      reviewedVideosCount: reviewedVideos.length,
+      reviewedHitsCount: watchedHits.length,
+      reviewedUnderperformCount: watchedUnderperformers.length,
+    };
   });
 }
 
@@ -463,14 +518,15 @@ export async function analyzeVideoWithGemini(params: {
   }
 
   const systemInstruction =
-    'Ти — режисер монтажу і стратег коротких відео (TikTok, YouTube Shorts, Reels). Пиши максимально стисло та по суті українською (кожне поле — 1–2 короткі речення до 170 символів, без води). Поверни JSON строго за схемою.';
+    'Ти — режисер монтажу і стратег коротких відео (TikTok, YouTube Shorts, Reels). Аналізуй САМЕ ВІДЕО (про що говорять, голос, інтонацію, кадр, написи в кадрі, динаміку), а НЕ текстовий підпис під постом. Пиши максимально стисло та по суті українською (кожне поле — 1–2 короткі речення до 170 символів, без води). Поверни JSON строго за схемою.';
 
   const contextPrompt = `Контекст ролика з бази:\n` +
-    `- Назва: ${item.title ?? '(без назви)'}\n` +
+    `- Орієнтир назви: ${item.title ?? '(без назви)'}\n` +
     `- Платформа: ${item.platform}, канал: ${item.accountName}\n` +
     `- Перегляди: ${String(item.views)} (медіана каналу ${String(item.channelMedianViews)}, індекс ${String(item.outlierScore)}×)\n` +
     `Поверни стислий, конкретний розбір (до 170 символів на пункт):\n` +
-    `- hookFirst3Sec: що відбувається в перші 0–3 секунди (кадр, текст, звук/фраза)\n` +
+    `- coreTopic: про що саме йдеться у відео (головна тема, теза, про що говорять у кадрі — без переказу підпису)\n` +
+    `- hookFirst3Sec: що відбувається в перші 0–3 секунди (кадр, текст у відео, перша фраза)\n` +
     `- baitTrigger: який емоційний гачок або тригер чіпляє глядача\n` +
     `- retentionNotes: що тримає додивляння (темп, монтаж, напруга, гумор)\n` +
     `- weakSpot: що можна посилити або чому не зайшло\n` +

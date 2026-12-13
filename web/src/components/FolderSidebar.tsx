@@ -103,7 +103,7 @@ export function FolderSidebar({
   return (
     <div className={`obsidian-rail-outer ${collapsed ? 'is-collapsed' : ''}`}>
       <Stack className="obsidian-rail" gap={0} justify="space-between">
-        <ScrollArea flex={1} p={collapsed ? 6 : 10}>
+        <ScrollArea flex={1} mih={0} p={collapsed ? 6 : 10}>
           <Stack gap={3}>
             {collapsed ? (
               <>
@@ -369,14 +369,14 @@ export function FolderSidebar({
         </ScrollArea>
 
         {collapsed ? (
-          <Stack gap={4} align="center" pb={10} px={6}>
+          <Stack gap={4} align="center" pb={10} px={4} style={{ flexShrink: 0 }}>
             {!isAnalyzerMode && (
               <>
                 <Tooltip position="right" withArrow label="Нова папка / ГЕО">
                   <ActionIcon
                     variant="subtle"
                     color="gray"
-                    size="lg"
+                    size="md"
                     radius="md"
                     onClick={onCreateFolder}
                     aria-label="Нова папка або ГЕО"
@@ -388,7 +388,7 @@ export function FolderSidebar({
                   <ActionIcon
                     variant="subtle"
                     color="gray"
-                    size="lg"
+                    size="md"
                     radius="md"
                     onClick={onOpenBookmarkletModal}
                     aria-label="Закладка Reels (IG/FB)"
@@ -406,7 +406,7 @@ export function FolderSidebar({
               <ActionIcon
                 variant="subtle"
                 color="gray"
-                size="lg"
+                size="md"
                 radius="md"
                 onClick={onOpenMetaSettings}
                 aria-label={isAnalyzerMode ? 'Налаштування AI' : 'Налаштування'}
@@ -416,13 +416,15 @@ export function FolderSidebar({
             </Tooltip>
           </Stack>
         ) : isAnalyzerMode ? (
-          <Stack gap={2} px={10} pb={10}>
+          <Stack gap={2} px={10} pb={10} style={{ flexShrink: 0 }}>
             <Button
               variant="subtle"
               color="gray"
               justify="flex-start"
               fullWidth
               size="xs"
+              className="sidebar-footer-btn"
+              title="Налаштування AI"
               leftSection={<Settings size={14} />}
               onClick={onOpenMetaSettings}
             >
@@ -430,7 +432,7 @@ export function FolderSidebar({
             </Button>
           </Stack>
         ) : (
-          <div>
+          <div style={{ flexShrink: 0 }}>
             <div className="sidebar-status-pill">
               <Group gap={6} wrap="nowrap">
                 <span
@@ -454,6 +456,8 @@ export function FolderSidebar({
                 justify="flex-start"
                 fullWidth
                 size="xs"
+                className="sidebar-footer-btn"
+                title="Нова папка / ГЕО"
                 leftSection={<FolderPlus size={14} />}
                 onClick={onCreateFolder}
               >
@@ -465,6 +469,8 @@ export function FolderSidebar({
                 justify="flex-start"
                 fullWidth
                 size="xs"
+                className="sidebar-footer-btn"
+                title="Закладка Reels (IG/FB)"
                 leftSection={<Bookmark size={14} />}
                 onClick={onOpenBookmarkletModal}
               >
@@ -476,6 +482,8 @@ export function FolderSidebar({
                 justify="flex-start"
                 fullWidth
                 size="xs"
+                className="sidebar-footer-btn"
+                title="Налаштування"
                 leftSection={<Settings size={14} />}
                 onClick={onOpenMetaSettings}
               >
@@ -491,17 +499,16 @@ export function FolderSidebar({
         aria-orientation="vertical"
         aria-label="Змінити ширину бічної панелі"
         aria-valuenow={width}
-        aria-valuemin={74}
+        aria-valuemin={76}
         aria-valuemax={380}
         tabIndex={0}
         title={
           collapsed
-            ? 'Потягніть вправо або натисніть, щоб розгорнути панель'
-            : 'Потягніть для зміни ширини · Клік — згорнути · Подвійний клік — скинути'
+            ? 'Натисніть або потягніть вправо, щоб розгорнути'
+            : 'Натисніть, щоб згорнути · Потягніть, щоб змінити ширину'
         }
         className={`obsidian-rail-resizer ${isResizing ? 'is-resizing' : ''}`}
         onPointerDown={onStartResize}
-        onDoubleClick={onResetWidth}
         onKeyDown={handleResizerKeyDown}
       >
         <span className="obsidian-rail-handle" aria-hidden="true">

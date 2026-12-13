@@ -140,10 +140,11 @@ const PLATFORM_ORDER: readonly Platform[] = [
 const SIDEBAR_STORAGE_WIDTH_KEY = 'sva:sidebar-width';
 const SIDEBAR_STORAGE_COLLAPSED_KEY = 'sva:sidebar-collapsed';
 const SIDEBAR_DEFAULT_WIDTH = 256;
-const SIDEBAR_MIN_WIDTH = 190;
+const SIDEBAR_MIN_WIDTH = 216;
 const SIDEBAR_MAX_WIDTH = 380;
-const SIDEBAR_COLLAPSED_WIDTH = 74;
-const SIDEBAR_SNAP_COLLAPSE = 136;
+const SIDEBAR_COLLAPSED_WIDTH = 76;
+const SIDEBAR_COLLAPSE_THRESHOLD = 170;
+const SIDEBAR_EXPAND_THRESHOLD = 115;
 
 function clampSidebarWidth(value: number): number {
   return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(value)));
@@ -1029,7 +1030,7 @@ export function App() {
       ? SIDEBAR_COLLAPSED_WIDTH
       : sidebarWidth;
   const effectiveSidebarCollapsed = isDraggingWidth
-    ? dragSidebarWidth < SIDEBAR_SNAP_COLLAPSE
+    ? dragSidebarWidth < 140
     : !isMobile && sidebarCollapsed;
 
   useEffect(() => {
@@ -1117,6 +1118,7 @@ export function App() {
       event.currentTarget.setPointerCapture?.(event.pointerId);
       setIsResizingSidebar(true);
 
+      const startedCollapsed = effectiveSidebarCollapsed;
       const startX = event.clientX;
       const startWidth = effectiveSidebarWidth;
       let didDrag = false;
@@ -1128,7 +1130,7 @@ export function App() {
       document.body.style.userSelect = 'none';
 
       const handlePointerMove = (moveEvent: PointerEvent): void => {
-        if (Math.abs(moveEvent.clientX - startX) >= 4) {
+        if (Math.abs(moveEvent.clientX - startX) >= 5) {
           didDrag = true;
         }
         const nextWidth = Math.min(
@@ -1163,13 +1165,20 @@ export function App() {
         setIsResizingSidebar(false);
 
         if (!didDrag) {
-          if (endEvent?.type === 'pointerup' && endEvent.detail === 1) {
+          if (endEvent?.type === 'pointerup') {
             setSidebarCollapsed((prev) => !prev);
           }
           return;
         }
 
-        if (latestWidth < SIDEBAR_SNAP_COLLAPSE) {
+        if (startedCollapsed) {
+          if (latestWidth >= SIDEBAR_EXPAND_THRESHOLD) {
+            setSidebarCollapsed(false);
+            setSidebarWidth(clampSidebarWidth(latestWidth));
+          } else {
+            setSidebarCollapsed(true);
+          }
+        } else if (latestWidth <= SIDEBAR_COLLAPSE_THRESHOLD) {
           setSidebarCollapsed(true);
         } else {
           setSidebarCollapsed(false);
@@ -1182,7 +1191,7 @@ export function App() {
       window.addEventListener('pointerup', stopResize);
       window.addEventListener('pointercancel', stopResize);
     },
-    [isMobile, effectiveSidebarWidth],
+    [isMobile, effectiveSidebarCollapsed, effectiveSidebarWidth],
   );
 
   const handleResetSidebarWidth = useCallback(() => {
@@ -1202,7 +1211,7 @@ export function App() {
         return;
       }
       const next = sidebarWidth + delta;
-      if (next < SIDEBAR_SNAP_COLLAPSE) {
+      if (next < SIDEBAR_COLLAPSE_THRESHOLD) {
         setSidebarCollapsed(true);
         return;
       }
