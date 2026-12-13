@@ -473,28 +473,28 @@ export function registerSystemRoutes(
   );
 
   app.get('/api/system/info', async () => {
-    const foldersCount = repository.listFolders().length;
-    const accounts = repository.listAccounts();
-    let snapshotsCount = 0;
-    for (const acc of accounts) {
-      snapshotsCount += repository.listSnapshotsByAccount(acc.id).length;
-    }
+    const counts = repository.getSystemCounts();
 
     let dbSizeBytes = 0;
-    if (dbPath && dbPath !== ':memory:' && existsSync(dbPath)) {
-      try {
-        dbSizeBytes = statSync(dbPath).size;
-      } catch {
-        dbSizeBytes = 0;
+    if (dbPath && dbPath !== ':memory:') {
+      for (const candidatePath of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+        if (!existsSync(candidatePath)) {
+          continue;
+        }
+        try {
+          dbSizeBytes += statSync(candidatePath).size;
+        } catch {
+          // Ignore unreadable sidecar stats
+        }
       }
     }
 
     const ytStatus = await getCachedYtDlpStatus();
     return {
       version: readAppVersion(),
-      foldersCount,
-      accountsCount: accounts.length,
-      snapshotsCount,
+      foldersCount: counts.foldersCount,
+      accountsCount: counts.accountsCount,
+      snapshotsCount: counts.snapshotsCount,
       dbSizeBytes,
       ytDlpInstalled: ytStatus.installed,
     };

@@ -424,7 +424,9 @@ export function MetaSettingsModal({
                     Версія v{systemInfo.version} · {systemInfo.accountsCount} стор. ·{' '}
                     {systemInfo.snapshotsCount} підрахунків
                     {systemInfo.dbSizeBytes > 0
-                      ? ` · ${(systemInfo.dbSizeBytes / (1024 * 1024)).toFixed(2)} МБ`
+                      ? systemInfo.dbSizeBytes >= 1024 * 1024
+                        ? ` · ${(systemInfo.dbSizeBytes / (1024 * 1024)).toFixed(2)} МБ`
+                        : ` · ${String(Math.max(1, Math.round(systemInfo.dbSizeBytes / 1024)))} КБ`
                       : ''}
                   </Text>
                 )}

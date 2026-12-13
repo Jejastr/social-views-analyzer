@@ -292,4 +292,79 @@ describe('AnalyticsRepository', () => {
     expect(repo.getSnapshotById(snap.id)).toBeNull();
     expect(repo.getSnapshotVideos(snap.id)).toEqual([]);
   });
+
+  it('computes system counts and batched multi-account overviews/period summaries accurately', () => {
+    const repo = new AnalyticsRepository(':memory:');
+    reposToClose.push(repo);
+
+    const folder = repo.createFolder({ name: 'UA', color: 'blue' });
+    const acc1 = repo.createAccount({
+      name: 'Channel A',
+      url: 'https://www.tiktok.com/@ch_a',
+      folderId: folder.id,
+    });
+    const acc2 = repo.createAccount({
+      name: 'Channel B',
+      url: 'https://www.youtube.com/@ch_b',
+    });
+
+    // 3 snapshots for acc1 so ROW_NUMBER() window picks latest (#3) and previous (#2)
+    repo.createSnapshot({
+      accountId: acc1.id,
+      source: 'auto',
+      scannedAt: '2026-12-01T10:00:00.000Z',
+      videos: [{ title: 'Old clip', views: 500, publishedAt: '2026-12-01' }],
+    });
+    repo.createSnapshot({
+      accountId: acc1.id,
+      source: 'auto',
+      scannedAt: '2026-12-05T10:00:00.000Z',
+      videos: [{ title: 'Mid clip', views: 2_000, publishedAt: '2026-12-05' }],
+    });
+    repo.createSnapshot({
+      accountId: acc1.id,
+      source: 'auto',
+      scannedAt: '2026-12-10T10:00:00.000Z',
+      videos: [
+        { title: 'Recent clip', views: 6_000, publishedAt: '2026-12-10' },
+        { title: 'Oldest inside latest', views: 1_000, publishedAt: '2026-12-02' },
+      ],
+    });
+
+    repo.createSnapshot({
+      accountId: acc2.id,
+      source: 'auto',
+      scannedAt: '2026-12-11T10:00:00.000Z',
+      videos: [
+        { title: 'YT Dec 11', views: 4_000, publishedAt: '2026-12-11' },
+        { title: 'Undated YT', views: 300 },
+      ],
+    });
+
+    expect(repo.getSystemCounts()).toEqual({
+      foldersCount: 1,
+      accountsCount: 2,
+      snapshotsCount: 4,
+    });
+
+    const overviews = repo.listAccountOverviews();
+    expect(overviews).toHaveLength(2);
+    expect(overviews[0]?.latestSnapshot?.totalViews).toBe(7_000);
+    expect(overviews[0]?.previousSnapshot?.totalViews).toBe(2_000);
+    expect(overviews[0]?.diff?.totalViewsDelta).toBe(5_000);
+    expect(overviews[1]?.latestSnapshot?.totalViews).toBe(4_300);
+    expect(overviews[1]?.previousSnapshot).toBeNull();
+
+    const periodDashboard = repo.getDashboardSummary({
+      from: '2026-12-08',
+      to: '2026-12-12',
+    });
+    expect(periodDashboard.globalTotalViews).toBe(10_000);
+    expect(periodDashboard.globalVideoCount).toBe(2);
+    expect(periodDashboard.periodFilter?.undatedVideoCount).toBe(1);
+
+    const analyzer = repo.getContentAnalyzerReport({ from: '2026-12-08', to: '2026-12-12' });
+    expect(analyzer.summary.totalVideos).toBe(2);
+    expect(analyzer.undatedVideoCount).toBe(1);
+  });
 });

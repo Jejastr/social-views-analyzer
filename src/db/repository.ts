@@ -520,6 +520,71 @@ export class AnalyticsRepository {
     return row ? mapSnapshotRow(row) : null;
   }
 
+  public getSystemCounts(): {
+    foldersCount: number;
+    accountsCount: number;
+    snapshotsCount: number;
+  } {
+    const row = this.db
+      .prepare(`
+        SELECT
+          (SELECT COUNT(*) FROM folders) AS folders_count,
+          (SELECT COUNT(*) FROM accounts) AS accounts_count,
+          (SELECT COUNT(*) FROM snapshots) AS snapshots_count
+      `)
+      .get() as
+      | {
+          folders_count: number;
+          accounts_count: number;
+          snapshots_count: number;
+        }
+      | undefined;
+
+    return {
+      foldersCount: Number(row?.folders_count ?? 0),
+      accountsCount: Number(row?.accounts_count ?? 0),
+      snapshotsCount: Number(row?.snapshots_count ?? 0),
+    };
+  }
+
+  private getVideosBySnapshotIds(
+    snapshotIds: readonly number[],
+  ): Map<number, StoredVideoRecord[]> {
+    const grouped = new Map<number, StoredVideoRecord[]>();
+    const uniqueIds = Array.from(new Set(snapshotIds));
+    if (uniqueIds.length === 0) {
+      return grouped;
+    }
+
+    const placeholders = uniqueIds.map(() => '?').join(', ');
+    const stmt = this.db.prepare(`
+      SELECT
+        id,
+        snapshot_id,
+        position,
+        external_id,
+        title,
+        url,
+        views,
+        is_pinned,
+        published_at
+      FROM videos
+      WHERE snapshot_id IN (${placeholders})
+      ORDER BY snapshot_id ASC, position ASC, id ASC
+    `);
+    const rows = stmt.all(...uniqueIds) as unknown as VideoRow[];
+    for (const row of rows) {
+      const mapped = mapVideoRow(row);
+      const list = grouped.get(mapped.snapshotId);
+      if (list) {
+        list.push(mapped);
+      } else {
+        grouped.set(mapped.snapshotId, [mapped]);
+      }
+    }
+    return grouped;
+  }
+
   public getSnapshotVideos(snapshotId: number): StoredVideoRecord[] {
     const stmt = this.db.prepare(`
       SELECT
@@ -621,8 +686,56 @@ export class AnalyticsRepository {
 
   public listAccountOverviews(): AccountOverview[] {
     const accounts = this.listAccounts();
+    if (accounts.length === 0) {
+      return [];
+    }
+
+    const snapshotRows = this.db
+      .prepare(`
+        SELECT
+          id,
+          account_id,
+          source,
+          total_views,
+          video_count,
+          average_views,
+          top_video_views,
+          top_video_title,
+          top_video_url,
+          scanned_at
+        FROM (
+          SELECT
+            id,
+            account_id,
+            source,
+            total_views,
+            video_count,
+            average_views,
+            top_video_views,
+            top_video_title,
+            top_video_url,
+            scanned_at,
+            ROW_NUMBER() OVER (PARTITION BY account_id ORDER BY scanned_at DESC, id DESC) AS rn
+          FROM snapshots
+        )
+        WHERE rn <= 2
+        ORDER BY account_id ASC, rn ASC
+      `)
+      .all() as unknown as SnapshotRow[];
+
+    const recentByAccount = new Map<number, SnapshotRecord[]>();
+    for (const row of snapshotRows) {
+      const snap = mapSnapshotRow(row);
+      const list = recentByAccount.get(snap.accountId);
+      if (list) {
+        list.push(snap);
+      } else {
+        recentByAccount.set(snap.accountId, [snap]);
+      }
+    }
+
     return accounts.map((account) => {
-      const recentSnapshots = this.listSnapshotsByAccount(account.id, 2);
+      const recentSnapshots = recentByAccount.get(account.id) ?? [];
       const latestSnapshot = recentSnapshots[0] ?? null;
       const previousSnapshot = recentSnapshots[1] ?? null;
       const diff =
@@ -646,56 +759,63 @@ export class AnalyticsRepository {
     const isPeriodFiltered = range.from !== null || range.to !== null;
 
     let undatedVideoCount = 0;
-    const overviews: AccountOverview[] = isPeriodFiltered
-      ? rawOverviews.map((overview) => {
-          const snap = overview.latestSnapshot;
-          if (snap === null) {
-            return {
-              ...overview,
-              diff: null,
-            };
-          }
+    let overviews: AccountOverview[] = rawOverviews;
 
-          const allVideos = this.getSnapshotVideos(snap.id);
-          const matchedVideos = allVideos.filter((video) => {
-            const calDate = extractIsoCalendarDate(video.publishedAt);
-            if (calDate === null) {
-              undatedVideoCount += 1;
-              return false;
-            }
-            if (range.from !== null && calDate < range.from) {
-              return false;
-            }
-            if (range.to !== null && calDate > range.to) {
-              return false;
-            }
-            return true;
-          });
+    if (isPeriodFiltered) {
+      const latestSnapshotIds = rawOverviews
+        .map((overview) => overview.latestSnapshot?.id)
+        .filter((id): id is number => id !== undefined);
+      const videosBySnapshot = this.getVideosBySnapshotIds(latestSnapshotIds);
 
-          const filteredMetrics = calculateMetrics(
-            matchedVideos.map((v) => ({
-              views: v.views,
-              ...(v.title !== null ? { title: v.title } : {}),
-              ...(v.url !== null ? { url: v.url } : {}),
-            })),
-          );
+      overviews = rawOverviews.map((overview) => {
+        const snap = overview.latestSnapshot;
+        if (snap === null) {
           return {
-            account: overview.account,
-            latestSnapshot: {
-              id: snap.id,
-              accountId: snap.accountId,
-              source: snap.source,
-              totalViews: filteredMetrics.totalViews,
-              videoCount: filteredMetrics.videoCount,
-              averageViews: filteredMetrics.averageViews,
-              topVideo: filteredMetrics.topVideo,
-              scannedAt: snap.scannedAt,
-            },
-            previousSnapshot: overview.previousSnapshot,
+            ...overview,
             diff: null,
           };
-        })
-      : rawOverviews;
+        }
+
+        const allVideos = videosBySnapshot.get(snap.id) ?? [];
+        const matchedVideos = allVideos.filter((video) => {
+          const calDate = extractIsoCalendarDate(video.publishedAt);
+          if (calDate === null) {
+            undatedVideoCount += 1;
+            return false;
+          }
+          if (range.from !== null && calDate < range.from) {
+            return false;
+          }
+          if (range.to !== null && calDate > range.to) {
+            return false;
+          }
+          return true;
+        });
+
+        const filteredMetrics = calculateMetrics(
+          matchedVideos.map((v) => ({
+            views: v.views,
+            ...(v.title !== null ? { title: v.title } : {}),
+            ...(v.url !== null ? { url: v.url } : {}),
+          })),
+        );
+        return {
+          account: overview.account,
+          latestSnapshot: {
+            id: snap.id,
+            accountId: snap.accountId,
+            source: snap.source,
+            totalViews: filteredMetrics.totalViews,
+            videoCount: filteredMetrics.videoCount,
+            averageViews: filteredMetrics.averageViews,
+            topVideo: filteredMetrics.topVideo,
+            scannedAt: snap.scannedAt,
+          },
+          previousSnapshot: overview.previousSnapshot,
+          diff: null,
+        };
+      });
+    }
 
     let globalTotalViews = 0;
     let globalVideoCount = 0;
@@ -1128,32 +1248,82 @@ export class AnalyticsRepository {
     let undatedVideoCount = 0;
     const accountSets: AccountVideoSetInput[] = [];
 
-    for (const account of scopedAccounts) {
-      const latest = this.listSnapshotsByAccount(account.id, 1)[0];
-      if (!latest) {
-        continue;
-      }
-      const rawVideos = this.getSnapshotVideos(latest.id);
-      if (!isPeriodFiltered) {
-        accountSets.push({ account, videos: rawVideos });
-        continue;
+    if (scopedAccounts.length > 0) {
+      const latestSnapshotRows = this.db
+        .prepare(`
+          SELECT
+            id,
+            account_id,
+            source,
+            total_views,
+            video_count,
+            average_views,
+            top_video_views,
+            top_video_title,
+            top_video_url,
+            scanned_at
+          FROM (
+            SELECT
+              id,
+              account_id,
+              source,
+              total_views,
+              video_count,
+              average_views,
+              top_video_views,
+              top_video_title,
+              top_video_url,
+              scanned_at,
+              ROW_NUMBER() OVER (PARTITION BY account_id ORDER BY scanned_at DESC, id DESC) AS rn
+            FROM snapshots
+          )
+          WHERE rn = 1
+        `)
+        .all() as unknown as SnapshotRow[];
+
+      const latestSnapshotByAccount = new Map<number, SnapshotRecord>();
+      for (const row of latestSnapshotRows) {
+        const snap = mapSnapshotRow(row);
+        latestSnapshotByAccount.set(snap.accountId, snap);
       }
 
-      const filteredVideos = rawVideos.filter((video) => {
-        const calDate = extractIsoCalendarDate(video.publishedAt);
-        if (calDate === null) {
-          undatedVideoCount += 1;
-          return false;
+      const scopedSnapIds: number[] = [];
+      for (const account of scopedAccounts) {
+        const latest = latestSnapshotByAccount.get(account.id);
+        if (latest) {
+          scopedSnapIds.push(latest.id);
         }
-        if (range.from !== null && calDate < range.from) {
-          return false;
+      }
+
+      const videosBySnapshot = this.getVideosBySnapshotIds(scopedSnapIds);
+
+      for (const account of scopedAccounts) {
+        const latest = latestSnapshotByAccount.get(account.id);
+        if (!latest) {
+          continue;
         }
-        if (range.to !== null && calDate > range.to) {
-          return false;
+        const rawVideos = videosBySnapshot.get(latest.id) ?? [];
+        if (!isPeriodFiltered) {
+          accountSets.push({ account, videos: rawVideos });
+          continue;
         }
-        return true;
-      });
-      accountSets.push({ account, videos: filteredVideos });
+
+        const filteredVideos = rawVideos.filter((video) => {
+          const calDate = extractIsoCalendarDate(video.publishedAt);
+          if (calDate === null) {
+            undatedVideoCount += 1;
+            return false;
+          }
+          if (range.from !== null && calDate < range.from) {
+            return false;
+          }
+          if (range.to !== null && calDate > range.to) {
+            return false;
+          }
+          return true;
+        });
+        accountSets.push({ account, videos: filteredVideos });
+      }
     }
 
     const annotations = this.listVideoAnnotations();

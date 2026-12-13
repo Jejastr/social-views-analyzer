@@ -46,7 +46,7 @@ DATABASE_PATH=./data/analytics.db
 
 # Опціонально: шлях до yt-dlp (для YouTube Shorts без ключа та TikTok)
 YTDLP_PATH=yt-dlp
-YTDLP_TIMEOUT_MS=30000
+YTDLP_TIMEOUT_MS=90000
 
 # Опціонально: YouTube Data API v3 (безкоштовна квота 10 000 од./день)
 YOUTUBE_API_KEY=
@@ -56,6 +56,10 @@ META_ACCESS_TOKEN=
 INSTAGRAM_BUSINESS_ACCOUNT_ID=
 FACEBOOK_PAGE_ID=
 META_GRAPH_API_VERSION=v21.0
+
+# Опціонально: Google Gemini API для AI-аналізу відео на /analyzer
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-4-hydrogen
 ```
 
 > **Безпека:** файл `.env` та локальна база даних `data/` додані в `.gitignore` і ніколи не потрапляють у GitHub.
@@ -80,8 +84,8 @@ META_GRAPH_API_VERSION=v21.0
    ```
 2. Запустіть **`start.cmd`** (надалі оновлювати код можна в 1 клік через **`update.cmd`**).
 3. Відновіть дані будь-яким способом:
-   - скопіюйте папку `data/` (і за потреби `.env`) зі старого ПК; **або**
-   - у меню **«Налаштування → Резервна копія»** збережіть `.json` на старому ПК й завантажте його на новому.
+   - завантажте переносний архів прямо з **«Налаштування → Копія даних → Завантажити архів (.zip)»** або скопіюйте папку `data/` (і за потреби `.env`) зі старого ПК; **або**
+   - у меню **«Налаштування → Копія даних»** збережіть `.json` на старому ПК й завантажте його на новому.
 
 ---
 
