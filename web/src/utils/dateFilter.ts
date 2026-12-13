@@ -98,23 +98,17 @@ export function subtractDaysFromIsoDate(isoDate: string, days: number): string {
   return `${String(dt.getUTCFullYear())}-${pad2(dt.getUTCMonth() + 1)}-${pad2(dt.getUTCDate())}`;
 }
 
-export function filterVideosByDate(
-  videos: readonly StoredVideoRecord[],
+export function resolveDateFilterRange(
   filter: VideoDateFilter,
   referenceTodayIso: string = getLocalTodayIsoDate(),
-): FilteredVideosResult {
+): { from: string | null; to: string | null; periodLabelUk: string | null } {
   if (filter.preset === 'all') {
-    return {
-      videos: [...videos],
-      undatedCount: 0,
-      isFiltered: false,
-      periodLabelUk: null,
-    };
+    return { from: null, to: null, periodLabelUk: null };
   }
 
   let minDate: string | null = null;
   let maxDate: string | null = null;
-  let periodLabelUk = '';
+  let periodLabelUk: string | null = null;
 
   if (filter.preset === '7d') {
     minDate = subtractDaysFromIsoDate(referenceTodayIso, 6);
@@ -140,12 +134,7 @@ export function filterVideosByDate(
     }
 
     if (!minDate && !maxDate) {
-      return {
-        videos: [...videos],
-        undatedCount: 0,
-        isFiltered: false,
-        periodLabelUk: null,
-      };
+      return { from: null, to: null, periodLabelUk: null };
     }
 
     if (minDate && maxDate) {
@@ -155,6 +144,31 @@ export function filterVideosByDate(
     } else if (maxDate) {
       periodLabelUk = `До ${formatCalendarDateUk(maxDate)}`;
     }
+  }
+
+  return {
+    from: minDate,
+    to: maxDate,
+    periodLabelUk,
+  };
+}
+
+export function filterVideosByDate(
+  videos: readonly StoredVideoRecord[],
+  filter: VideoDateFilter,
+  referenceTodayIso: string = getLocalTodayIsoDate(),
+): FilteredVideosResult {
+  const { from: minDate, to: maxDate, periodLabelUk } = resolveDateFilterRange(
+    filter,
+    referenceTodayIso,
+  );
+  if (minDate === null && maxDate === null) {
+    return {
+      videos: [...videos],
+      undatedCount: 0,
+      isFiltered: false,
+      periodLabelUk: null,
+    };
   }
 
   let undatedCount = 0;

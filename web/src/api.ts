@@ -2,6 +2,9 @@ import type {
   Account,
   ApiErrorDetail,
   AutoScanResponse,
+  BackupPayload,
+  BackupRestoreSummary,
+  DashboardDateRange,
   DashboardSummary,
   FallbackScanResponse,
   Folder,
@@ -96,8 +99,16 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
-export function fetchDashboard(): Promise<DashboardSummary> {
-  return requestJson<DashboardSummary>('/api/dashboard');
+export function fetchDashboard(params?: DashboardDateRange): Promise<DashboardSummary> {
+  const searchParams = new URLSearchParams();
+  if (params?.from) {
+    searchParams.set('from', params.from);
+  }
+  if (params?.to) {
+    searchParams.set('to', params.to);
+  }
+  const query = searchParams.toString();
+  return requestJson<DashboardSummary>(query ? `/api/dashboard?${query}` : '/api/dashboard');
 }
 
 export function createFolder(input: {
@@ -232,5 +243,18 @@ export function saveMetaSettings(input: {
   return requestJson<MetaSettingsView>('/api/settings/meta', {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+
+export function exportBackupData(): Promise<BackupPayload> {
+  return requestJson<BackupPayload>('/api/backup/export');
+}
+
+export function restoreBackupData(
+  payload: BackupPayload,
+): Promise<BackupRestoreSummary> {
+  return requestJson<BackupRestoreSummary>('/api/backup/restore', {
+    method: 'POST',
+    body: JSON.stringify(payload),
   });
 }

@@ -132,6 +132,17 @@ export interface AccountOverview {
   diff: MetricsDiff | null;
 }
 
+export interface DashboardDateRange {
+  from?: string;
+  to?: string;
+}
+
+export interface DashboardPeriodMeta {
+  from: string | null;
+  to: string | null;
+  undatedVideoCount: number;
+}
+
 export interface DashboardSummary {
   accounts: AccountOverview[];
   folders: FolderSummary[];
@@ -139,4 +150,25 @@ export interface DashboardSummary {
   globalTotalViews: number;
   globalVideoCount: number;
   globalAverageViews: number;
+  periodFilter?: DashboardPeriodMeta;
+}
+
+export interface BackupSnapshotEntry extends SnapshotRecord {
+  videos: StoredVideoRecord[];
+}
+
+export interface BackupPayload {
+  format: 'social-views-analyzer-backup';
+  version: 1;
+  exportedAt: string;
+  folders: Folder[];
+  accounts: Account[];
+  snapshots: BackupSnapshotEntry[];
+}
+
+export interface BackupRestoreSummary {
+  foldersCount: number;
+  accountsCount: number;
+  snapshotsCount: number;
+  videosCount: number;
 }

@@ -14,12 +14,19 @@ import {
   installYtDlpBinary,
   type YtDlpStatus,
 } from '../adapters/ytDlpInstaller.js';
+import { isIsoCalendarDate } from '../core/dateUtils.js';
 import {
   FOLDER_COLORS,
   PLATFORMS,
+  SNAPSHOT_SOURCES,
+  type BackupPayload,
+  type BackupSnapshotEntry,
   type CreateAccountInput,
+  type Folder,
   type FolderColor,
   type Platform,
+  type SnapshotSource,
+  type StoredVideoRecord,
   type UpdateAccountInput,
   type UpdateFolderInput,
   type VideoEntry,
@@ -49,6 +56,162 @@ function isValidPlatform(value: unknown): value is Platform {
 
 function isValidFolderColor(value: unknown): value is FolderColor {
   return typeof value === 'string' && (FOLDER_COLORS as readonly string[]).includes(value);
+}
+
+function isValidSnapshotSource(value: unknown): value is SnapshotSource {
+  return typeof value === 'string' && (SNAPSHOT_SOURCES as readonly string[]).includes(value);
+}
+
+function parseBackupPayload(raw: unknown): BackupPayload | null {
+  if (
+    !isRecord(raw) ||
+    raw.format !== 'social-views-analyzer-backup' ||
+    raw.version !== 1 ||
+    !Array.isArray(raw.folders) ||
+    !Array.isArray(raw.accounts) ||
+    !Array.isArray(raw.snapshots)
+  ) {
+    return null;
+  }
+
+  const folders: Folder[] = [];
+  for (const item of raw.folders) {
+    if (
+      !isRecord(item) ||
+      typeof item.id !== 'number' ||
+      !Number.isInteger(item.id) ||
+      typeof item.name !== 'string' ||
+      item.name.trim().length === 0 ||
+      !isValidFolderColor(item.color) ||
+      typeof item.createdAt !== 'string' ||
+      typeof item.updatedAt !== 'string'
+    ) {
+      return null;
+    }
+    folders.push({
+      id: item.id,
+      name: item.name,
+      color: item.color,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+    });
+  }
+
+  const accounts: BackupPayload['accounts'] = [];
+  for (const item of raw.accounts) {
+    if (
+      !isRecord(item) ||
+      typeof item.id !== 'number' ||
+      !Number.isInteger(item.id) ||
+      typeof item.name !== 'string' ||
+      item.name.trim().length === 0 ||
+      !isValidPlatform(item.platform) ||
+      typeof item.url !== 'string' ||
+      item.url.trim().length === 0 ||
+      (item.folderId !== null &&
+        (typeof item.folderId !== 'number' || !Number.isInteger(item.folderId))) ||
+      (item.projectName !== null &&
+        item.projectName !== undefined &&
+        typeof item.projectName !== 'string') ||
+      typeof item.createdAt !== 'string' ||
+      typeof item.updatedAt !== 'string'
+    ) {
+      return null;
+    }
+    accounts.push({
+      id: item.id,
+      name: item.name,
+      platform: item.platform,
+      url: item.url,
+      folderId: item.folderId,
+      projectName: item.projectName ?? null,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+    });
+  }
+
+  const snapshots: BackupSnapshotEntry[] = [];
+  for (const item of raw.snapshots) {
+    if (
+      !isRecord(item) ||
+      typeof item.id !== 'number' ||
+      !Number.isInteger(item.id) ||
+      typeof item.accountId !== 'number' ||
+      !Number.isInteger(item.accountId) ||
+      !isValidSnapshotSource(item.source) ||
+      typeof item.totalViews !== 'number' ||
+      !Number.isFinite(item.totalViews) ||
+      typeof item.videoCount !== 'number' ||
+      !Number.isFinite(item.videoCount) ||
+      typeof item.averageViews !== 'number' ||
+      !Number.isFinite(item.averageViews) ||
+      typeof item.scannedAt !== 'string' ||
+      !Array.isArray(item.videos)
+    ) {
+      return null;
+    }
+
+    let topVideo: BackupSnapshotEntry['topVideo'] = null;
+    if (item.topVideo !== null && item.topVideo !== undefined) {
+      if (
+        !isRecord(item.topVideo) ||
+        typeof item.topVideo.views !== 'number' ||
+        !Number.isFinite(item.topVideo.views)
+      ) {
+        return null;
+      }
+      topVideo = {
+        views: item.topVideo.views,
+        title: typeof item.topVideo.title === 'string' ? item.topVideo.title : null,
+        url: typeof item.topVideo.url === 'string' ? item.topVideo.url : null,
+      };
+    }
+
+    const videos: StoredVideoRecord[] = [];
+    for (let idx = 0; idx < item.videos.length; idx += 1) {
+      const v = item.videos[idx];
+      if (
+        !isRecord(v) ||
+        typeof v.views !== 'number' ||
+        !Number.isFinite(v.views) ||
+        v.views < 0
+      ) {
+        return null;
+      }
+      videos.push({
+        id: typeof v.id === 'number' && Number.isInteger(v.id) ? v.id : idx + 1,
+        snapshotId: item.id,
+        position: typeof v.position === 'number' && Number.isInteger(v.position) ? v.position : idx,
+        externalId: typeof v.externalId === 'string' ? v.externalId : null,
+        title: typeof v.title === 'string' ? v.title : null,
+        url: typeof v.url === 'string' ? v.url : null,
+        views: v.views,
+        isPinned: v.isPinned === true,
+        publishedAt: typeof v.publishedAt === 'string' ? v.publishedAt : null,
+      });
+    }
+
+    snapshots.push({
+      id: item.id,
+      accountId: item.accountId,
+      source: item.source,
+      totalViews: item.totalViews,
+      videoCount: item.videoCount,
+      averageViews: item.averageViews,
+      topVideo,
+      scannedAt: item.scannedAt,
+      videos,
+    });
+  }
+
+  return {
+    format: 'social-views-analyzer-backup',
+    version: 1,
+    exportedAt: typeof raw.exportedAt === 'string' ? raw.exportedAt : new Date().toISOString(),
+    folders,
+    accounts,
+    snapshots,
+  };
 }
 
 function parsePositiveId(raw: unknown): number | null {
@@ -289,7 +452,78 @@ export async function buildServer(
     }
   });
 
-  app.get('/api/dashboard', async () => repository.getDashboardSummary());
+  app.get<{ Querystring: { from?: string; to?: string } }>(
+    '/api/dashboard',
+    async (request, reply) => {
+      const rawFrom =
+        typeof request.query.from === 'string' ? request.query.from.trim() : undefined;
+      const rawTo =
+        typeof request.query.to === 'string' ? request.query.to.trim() : undefined;
+
+      const from = rawFrom && rawFrom.length > 0 ? rawFrom : undefined;
+      const to = rawTo && rawTo.length > 0 ? rawTo : undefined;
+
+      if (
+        (from !== undefined && !isIsoCalendarDate(from)) ||
+        (to !== undefined && !isIsoCalendarDate(to))
+      ) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk: 'Некоректний формат дати періоду (очікується РРРР-ММ-ДД).',
+          },
+        });
+      }
+
+      return repository.getDashboardSummary({
+        ...(from !== undefined ? { from } : {}),
+        ...(to !== undefined ? { to } : {}),
+      });
+    },
+  );
+
+  app.get('/api/backup/export', async (_request, reply) => {
+    const payload = repository.exportBackup();
+    const todayIso = new Date().toISOString().slice(0, 10);
+    return reply
+      .header(
+        'Content-Disposition',
+        `attachment; filename="social-views-backup-${todayIso}.json"`,
+      )
+      .send(payload);
+  });
+
+  app.post(
+    '/api/backup/restore',
+    { config: {}, bodyLimit: 15 * 1024 * 1024 },
+    async (request, reply) => {
+      const validated = parseBackupPayload(request.body);
+      if (validated === null) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk:
+              'Обраний файл не є дійсною резервною копією Social Views Analyzer.',
+          },
+        });
+      }
+
+      try {
+        const result = repository.importBackup(validated);
+        return reply.code(200).send(result);
+      } catch (error) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_ERROR',
+            userMessageUk:
+              error instanceof Error
+                ? error.message
+                : 'Не вдалося відновити дані з резервної копії.',
+          },
+        });
+      }
+    },
+  );
 
   // Folders (GEO / Project groups) endpoints
   app.get('/api/folders', async () => repository.listFolders());
