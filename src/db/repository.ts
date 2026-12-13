@@ -1173,6 +1173,13 @@ export class AnalyticsRepository {
         `video:${String(item.accountId)}:${item.videoKey}`,
       );
     }
+    for (const group of report.crossPosts ?? []) {
+      for (const entry of group.entries) {
+        entry.hasAiReview = reviewedKeys.has(
+          `video:${String(entry.accountId)}:${entry.videoKey}`,
+        );
+      }
+    }
 
     return report;
   }

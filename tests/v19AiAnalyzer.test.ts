@@ -12,6 +12,7 @@ import {
 } from '../src/ai/geminiAnalyzer.js';
 import {
   analyzeAccountVideoSets,
+  computeCrossPostComparisons,
   selectTopViralVideos,
   selectVideosForScopeReview,
 } from '../src/core/contentAnalyzer.js';
@@ -23,6 +24,7 @@ import {
   readMetaSettings,
   writeMetaSettings,
 } from '../src/server/envSettings.js';
+import { buildViralBriefClipboardText } from '../web/src/utils/export.js';
 
 describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
   it('computes factual autoInsights from platforms and weekdays without caption-based heuristics', () => {
@@ -130,6 +132,48 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
 
     const topViral = selectTopViralVideos(items, 3);
     expect(topViral.map((v) => v.videoKey)).toEqual(['ext:v2', 'ext:v4', 'ext:v6']);
+
+    const cross = computeCrossPostComparisons([
+      makeItem(1, 'Спільний хіт тижня', null, 50000, 50, 'tiktok'),
+      makeItem(2, 'Спільний хіт тижня', 'https://youtube.com/shorts/2', 1000, 1, 'youtube'),
+      makeItem(8, 'Хіт', 'https://tiktok.com/@a/video/8', 5000, 5, 'tiktok'), // < 6 chars -> skipped
+      makeItem(9, 'Хіт', 'https://youtube.com/shorts/9', 500, 0.5, 'youtube'),
+    ]);
+    expect(cross).toHaveLength(1);
+    expect(cross[0]).toMatchObject({
+      title: 'Спільний хіт тижня',
+      bestPlatform: 'tiktok',
+      bestViews: 50000,
+      worstViews: 1000,
+      gapMultiplier: 50,
+    });
+    expect(cross[0]?.entries.map((e) => `${e.platform}:${String(e.views)}`)).toEqual([
+      'tiktok:50000',
+      'youtube:1000',
+    ]);
+  });
+
+  it('formats 1-click Viral Brief clipboard text with all structured sections', () => {
+    const brief = buildViralBriefClipboardText({
+      scopeTitle: 'Україна',
+      nowIso: '2026-12-13T18:00:00.000Z',
+      playbook: {
+        formulaSummary: 'Гостре питання в перші 2 секунди + швидкий монтаж.',
+        editingChecklist: ['Прибрати паузи на старті', 'Додати крупні субтитри'],
+        viralQuestions: [{ question: 'Чому це працює?', why: 'Провокує дискусію' }],
+        titleTemplates: [{ template: 'Чому [тема]?', example: 'Чому ціни ростуть?' }],
+        subtitleTips: ['Виділяти ключове слово жовтим'],
+        improvements: [{ area: 'Фінал', action: 'Закінчувати відкритим питанням' }],
+      },
+    });
+    expect(brief).toContain('Формула хітів — Україна');
+    expect(brief).toContain('Головний принцип:');
+    expect(brief).toContain('Чекліст перед публікацією:');
+    expect(brief).toContain('Питання / перші фрази на старт:');
+    expect(brief).toContain('Шаблони заголовків і плашок:');
+    expect(brief).toContain('Субтитри та написи в кадрі:');
+    expect(brief).toContain('Що покращити прямо зараз:');
+    expect(brief).toContain('Чому ціни ростуть?');
   });
 
   it('automatically falls back across Gemini models on 503/429/403 and aborts immediately on 401 auth error', async () => {
@@ -327,12 +371,16 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
         suggestedTags: ['байт', 'питання'],
       });
 
-      // Analyzer report now exposes hasAiReview: true for reviewed video
+      // Analyzer report now exposes hasAiReview: true for reviewed video and crossPosts array
       const analyzerRes = await app.inject({ method: 'GET', url: '/api/analyzer' });
       expect(analyzerRes.statusCode).toBe(200);
-      const analyzerItems = (analyzerRes.json() as { items: AnalyzedVideoItem[] }).items;
-      expect(analyzerItems.find((i) => i.videoKey === 'ext:s1')?.hasAiReview).toBe(true);
-      expect(analyzerItems.find((i) => i.videoKey === 'ext:s2')?.hasAiReview).toBe(false);
+      const analyzerJson = analyzerRes.json() as {
+        items: AnalyzedVideoItem[];
+        crossPosts?: unknown[];
+      };
+      expect(Array.isArray(analyzerJson.crossPosts)).toBe(true);
+      expect(analyzerJson.items.find((i) => i.videoKey === 'ext:s1')?.hasAiReview).toBe(true);
+      expect(analyzerJson.items.find((i) => i.videoKey === 'ext:s2')?.hasAiReview).toBe(false);
 
       // Refreshing scope AI passes cached video reviews (with coreTopic) into analyzeScope
       const refreshScopeRes = await app.inject({

@@ -202,6 +202,26 @@ export interface ContentAnalyzerSummary {
   } | null;
 }
 
+export interface CrossPostPlatformEntry {
+  accountId: number;
+  accountName: string;
+  platform: Platform;
+  videoKey: string;
+  url: string | null;
+  views: number;
+  outlierScore: number;
+  hasAiReview?: boolean;
+}
+
+export interface CrossPostComparisonItem {
+  title: string;
+  bestPlatform: Platform;
+  bestViews: number;
+  worstViews: number;
+  gapMultiplier: number | null;
+  entries: CrossPostPlatformEntry[];
+}
+
 export interface ContentAnalyzerResponse {
   items: AnalyzedVideoItem[];
   summary: ContentAnalyzerSummary;
@@ -209,6 +229,7 @@ export interface ContentAnalyzerResponse {
   titleLengthStats: TitleLengthBucketStat[];
   availableTags: string[];
   autoInsights: AutoInsightItem[];
+  crossPosts?: CrossPostComparisonItem[];
   undatedVideoCount: number;
 }
 

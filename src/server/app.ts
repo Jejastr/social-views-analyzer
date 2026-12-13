@@ -14,48 +14,40 @@ import {
   installYtDlpBinary,
   type YtDlpStatus,
 } from '../adapters/ytDlpInstaller.js';
-import {
-  analyzeScopeWithGemini,
-  analyzeVideoWithGemini,
-  analyzeViralPlaybookWithGemini,
-  GeminiAnalyzerError,
-} from '../ai/geminiAnalyzer.js';
 import { isIsoCalendarDate } from '../core/dateUtils.js';
 import {
   FOLDER_COLORS,
-  PLATFORMS,
   SNAPSHOT_SOURCES,
   type BackupPayload,
   type BackupSnapshotEntry,
   type CreateAccountInput,
   type Folder,
   type FolderColor,
-  type Platform,
-  type ReviewedVideoDigest,
-  type ScopeAiSummaryResult,
   type SnapshotSource,
   type StoredAiAnalysis,
   type StoredVideoRecord,
   type UpdateAccountInput,
   type UpdateFolderInput,
-  type VideoAiReviewResult,
   type VideoAnnotationRecord,
   type VideoEntry,
-  type ViralPlaybookResult,
 } from '../core/types.js';
 import { AnalyticsRepository } from '../db/repository.js';
 import {
   isValidGeminiModel,
-  readGeminiRuntimeConfig,
   readMetaSettings,
   writeMetaSettings,
 } from './envSettings.js';
+import {
+  registerAnalyzerRoutes,
+  type GeminiAnalyzerService,
+} from './routes/analyzerRoutes.js';
+import {
+  isRecord,
+  isValidPlatform,
+  parsePositiveId,
+} from './routes/routeUtils.js';
 
-export interface GeminiAnalyzerService {
-  analyzeScope: typeof analyzeScopeWithGemini;
-  analyzeVideo: typeof analyzeVideoWithGemini;
-  analyzeViralPlaybook?: typeof analyzeViralPlaybookWithGemini;
-}
+export type { GeminiAnalyzerService } from './routes/analyzerRoutes.js';
 
 export interface BuildServerOptions {
   repository?: AnalyticsRepository;
@@ -68,14 +60,6 @@ export interface BuildServerOptions {
   dbPath?: string;
   staticDir?: string;
   logger?: boolean;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isValidPlatform(value: unknown): value is Platform {
-  return typeof value === 'string' && (PLATFORMS as readonly string[]).includes(value);
 }
 
 function isValidFolderColor(value: unknown): value is FolderColor {
@@ -303,14 +287,6 @@ function parseBackupPayload(raw: unknown): BackupPayload | null {
   };
 }
 
-function parsePositiveId(raw: unknown): number | null {
-  const num = typeof raw === 'string' ? Number(raw) : typeof raw === 'number' ? raw : Number.NaN;
-  if (!Number.isInteger(num) || num < 1) {
-    return null;
-  }
-  return num;
-}
-
 function parseOptionalFolderId(
   raw: unknown,
 ): { valid: true; value: number | null } | { valid: false } {
@@ -432,11 +408,6 @@ export async function buildServer(
   const registry = options.registry ?? createDefaultAdapterRegistry();
   const scanner =
     options.scannerService ?? new AccountScannerService(repository, registry);
-  const geminiAnalyzer: GeminiAnalyzerService = options.geminiAnalyzer ?? {
-    analyzeScope: analyzeScopeWithGemini,
-    analyzeVideo: analyzeVideoWithGemini,
-    analyzeViralPlaybook: analyzeViralPlaybookWithGemini,
-  };
 
   if (ownsRepository) {
     app.addHook('onClose', async () => {
@@ -1240,620 +1211,14 @@ export async function buildServer(
     },
   );
 
-  app.get<{
-    Querystring: {
-      from?: string;
-      to?: string;
-      folderId?: string;
-      accountId?: string;
-      platform?: string;
-    };
-  }>('/api/analyzer', async (request, reply) => {
-    const rawFrom =
-      typeof request.query.from === 'string' ? request.query.from.trim() : undefined;
-    const rawTo =
-      typeof request.query.to === 'string' ? request.query.to.trim() : undefined;
-    const from = rawFrom && rawFrom.length > 0 ? rawFrom : undefined;
-    const to = rawTo && rawTo.length > 0 ? rawTo : undefined;
-
-    if (
-      (from !== undefined && !isIsoCalendarDate(from)) ||
-      (to !== undefined && !isIsoCalendarDate(to))
-    ) {
-      return reply.code(400).send({
-        error: {
-          code: 'VALIDATION_ERROR',
-          userMessageUk: 'Некоректний формат дати періоду (очікується РРРР-ММ-ДД).',
-        },
-      });
-    }
-
-    let folderId: number | 'unassigned' | undefined;
-    const rawFolder = request.query.folderId?.trim();
-    if (rawFolder && rawFolder.length > 0) {
-      if (rawFolder === 'unassigned') {
-        folderId = 'unassigned';
-      } else {
-        const parsedFolder = parsePositiveId(rawFolder);
-        if (parsedFolder === null) {
-          return reply.code(400).send({
-            error: {
-              code: 'VALIDATION_ERROR',
-              userMessageUk: 'Некоректний ідентифікатор папки.',
-            },
-          });
-        }
-        folderId = parsedFolder;
-      }
-    }
-
-    let accountId: number | undefined;
-    const rawAccount = request.query.accountId?.trim();
-    if (rawAccount && rawAccount.length > 0) {
-      const parsedAcc = parsePositiveId(rawAccount);
-      if (parsedAcc === null) {
-        return reply.code(400).send({
-          error: {
-            code: 'VALIDATION_ERROR',
-            userMessageUk: 'Некоректний ідентифікатор сторінки.',
-          },
-        });
-      }
-      accountId = parsedAcc;
-    }
-
-    let platform: Platform | undefined;
-    const rawPlatform = request.query.platform?.trim();
-    if (rawPlatform && rawPlatform.length > 0) {
-      if (!isValidPlatform(rawPlatform)) {
-        return reply.code(400).send({
-          error: {
-            code: 'VALIDATION_ERROR',
-            userMessageUk: 'Непідтримувана соцмережа у фільтрі.',
-          },
-        });
-      }
-      platform = rawPlatform;
-    }
-
-    return repository.getContentAnalyzerReport({
-      ...(from !== undefined ? { from } : {}),
-      ...(to !== undefined ? { to } : {}),
-      ...(folderId !== undefined ? { folderId } : {}),
-      ...(accountId !== undefined ? { accountId } : {}),
-      ...(platform !== undefined ? { platform } : {}),
-    });
-  });
-
-  app.put('/api/analyzer/annotations', async (request, reply) => {
-    if (!isRecord(request.body)) {
-      return reply.code(400).send({
-        error: {
-          code: 'VALIDATION_ERROR',
-          userMessageUk: 'Некоректні дані нотатки відео.',
-        },
-      });
-    }
-
-    const accountId = parsePositiveId(request.body.accountId);
-    const rawKey = request.body.videoKey;
-    const rawTags = request.body.tags;
-    const rawNote = request.body.note;
-    const rawFav = request.body.isFavorite;
-
-    if (
-      accountId === null ||
-      typeof rawKey !== 'string' ||
-      rawKey.trim().length === 0 ||
-      !Array.isArray(rawTags) ||
-      !rawTags.every((t) => typeof t === 'string') ||
-      typeof rawNote !== 'string' ||
-      typeof rawFav !== 'boolean'
-    ) {
-      return reply.code(400).send({
-        error: {
-          code: 'VALIDATION_ERROR',
-          userMessageUk: 'Перевірте поля тегів та нотатки відео.',
-        },
-      });
-    }
-
-    if (repository.getAccountById(accountId) === null) {
-      return reply.code(404).send({
-        error: {
-          code: 'NOT_FOUND',
-          userMessageUk: 'Сторінку не знайдено.',
-        },
-      });
-    }
-
-    const saved = repository.upsertVideoAnnotation({
-      accountId,
-      videoKey: rawKey,
-      tags: rawTags,
-      note: rawNote,
-      isFavorite: rawFav,
-    });
-    return reply.code(200).send(saved);
-  });
-
-  app.get<{ Querystring: { cacheKey?: string } }>(
-    '/api/analyzer/ai/scope',
-    async (request) => {
-      const runtime = readGeminiRuntimeConfig(
-        options.envFilePath !== undefined
-          ? { envFilePath: options.envFilePath }
-          : undefined,
-      );
-      const cacheKey = request.query.cacheKey?.trim();
-      const analysis =
-        cacheKey && cacheKey.length > 0
-          ? repository.getAiAnalysis<ScopeAiSummaryResult>(cacheKey)
-          : null;
-      return {
-        hasGeminiApiKey: runtime.apiKey.length > 0,
-        configuredModel: runtime.model,
-        analysis,
-      };
-    },
-  );
-
-  app.post('/api/analyzer/ai/scope', async (request, reply) => {
-    if (!isRecord(request.body) || typeof request.body.cacheKey !== 'string') {
-      return reply.code(400).send({
-        error: {
-          code: 'VALIDATION_ERROR',
-          userMessageUk: 'Некоректні параметри AI-підсумку.',
-        },
-      });
-    }
-
-    const cacheKey = request.body.cacheKey.trim();
-    if (cacheKey.length === 0) {
-      return reply.code(400).send({
-        error: {
-          code: 'VALIDATION_ERROR',
-          userMessageUk: 'Не вказано ключ зрізу для аналізу.',
-        },
-      });
-    }
-
-    const forceRefresh = request.body.forceRefresh === true;
-    if (!forceRefresh) {
-      const cached = repository.getAiAnalysis<ScopeAiSummaryResult>(cacheKey);
-      if (cached !== null) {
-        return reply.code(200).send({ analysis: cached, cached: true });
-      }
-    }
-
-    const runtime = readGeminiRuntimeConfig(
-      options.envFilePath !== undefined
-        ? { envFilePath: options.envFilePath }
-        : undefined,
-    );
-    if (runtime.apiKey.length === 0) {
-      return reply.code(400).send({
-        error: {
-          code: 'GEMINI_KEY_MISSING',
-          userMessageUk:
-            'Спочатку вставте безкоштовний ключ Gemini API у Налаштуваннях, щоб запускати AI-розбір.',
-        },
-      });
-    }
-
-    const from =
-      typeof request.body.from === 'string' && request.body.from.trim().length > 0
-        ? request.body.from.trim()
-        : undefined;
-    const to =
-      typeof request.body.to === 'string' && request.body.to.trim().length > 0
-        ? request.body.to.trim()
-        : undefined;
-    const folderId =
-      request.body.folderId === 'unassigned'
-        ? 'unassigned'
-        : parsePositiveId(request.body.folderId) ?? undefined;
-    const accountId = parsePositiveId(request.body.accountId) ?? undefined;
-    const platform = isValidPlatform(request.body.platform)
-      ? request.body.platform
-      : undefined;
-    const scopeTitle =
-      typeof request.body.scopeTitle === 'string' &&
-      request.body.scopeTitle.trim().length > 0
-        ? request.body.scopeTitle.trim()
-        : 'Усі сторінки';
-
-    const report = repository.getContentAnalyzerReport({
-      ...(from !== undefined ? { from } : {}),
-      ...(to !== undefined ? { to } : {}),
-      ...(folderId !== undefined ? { folderId } : {}),
-      ...(accountId !== undefined ? { accountId } : {}),
-      ...(platform !== undefined ? { platform } : {}),
-    });
-
-    if (report.summary.totalVideos === 0) {
-      return reply.code(400).send({
-        error: {
-          code: 'EMPTY_SCOPE',
-          userMessageUk: 'У цьому зрізі ще немає відео для AI-аналізу.',
-        },
-      });
-    }
-
-    try {
-      const reviewedStrong: ReviewedVideoDigest[] = [];
-      const reviewedWeak: ReviewedVideoDigest[] = [];
-
-      for (const item of report.items) {
-        const storedReview = repository.getAiAnalysis<VideoAiReviewResult>(
-          `video:${String(item.accountId)}:${item.videoKey}`,
-        );
-        if (storedReview === null) {
-          continue;
-        }
-        const digest: ReviewedVideoDigest = {
-          accountId: item.accountId,
-          videoKey: item.videoKey,
-          title: item.title,
-          platform: item.platform,
-          accountName: item.accountName,
-          views: item.views,
-          outlierScore: item.outlierScore,
-          tier: item.tier,
-          review: storedReview.result,
-        };
-        if (item.tier === 'underperform' || (item.tier === 'normal' && item.outlierScore < 1.0)) {
-          reviewedWeak.push(digest);
-        } else {
-          reviewedStrong.push(digest);
-        }
-      }
-
-      reviewedStrong.sort((a, b) => b.outlierScore - a.outlierScore || b.views - a.views);
-      reviewedWeak.sort((a, b) => a.outlierScore - b.outlierScore || a.views - b.views);
-      const reviewedVideos = [
-        ...reviewedStrong.slice(0, 8),
-        ...reviewedWeak.slice(0, 5),
-      ];
-
-      const exec = await geminiAnalyzer.analyzeScope({
-        apiKey: runtime.apiKey,
-        preferredModel: runtime.model,
-        scopeTitle,
-        report,
-        reviewedVideos,
-      });
-      const stored: StoredAiAnalysis<ScopeAiSummaryResult> = {
-        cacheKey,
-        kind: 'scope',
-        modelUsed: exec.modelUsed,
-        fallbackUsed: exec.fallbackUsed,
-        attemptedModels: exec.attemptedModels,
-        videoCount: report.summary.totalVideos,
-        result: exec.result,
-        createdAt: new Date().toISOString(),
-      };
-      repository.saveAiAnalysis(stored);
-      return reply.code(200).send({ analysis: stored, cached: false });
-    } catch (error) {
-      if (error instanceof GeminiAnalyzerError) {
-        return reply.code(error.statusCode).send({
-          error: {
-            code: error.code,
-            userMessageUk: error.message,
-          },
-        });
-      }
-      return reply.code(502).send({
-        error: {
-          code: 'GEMINI_REQUEST_FAILED',
-          userMessageUk:
-            error instanceof Error
-              ? error.message
-              : 'Не вдалося виконати AI-підсумок через Gemini.',
-        },
-      });
-    }
-  });
-
-  app.get<{ Querystring: { accountId?: string; videoKey?: string } }>(
-    '/api/analyzer/ai/video',
-    async (request) => {
-      const runtime = readGeminiRuntimeConfig(
-        options.envFilePath !== undefined
-          ? { envFilePath: options.envFilePath }
-          : undefined,
-      );
-      const accountId = parsePositiveId(request.query.accountId);
-      const videoKey = request.query.videoKey?.trim();
-      const analysis =
-        accountId !== null && videoKey && videoKey.length > 0
-          ? repository.getAiAnalysis<VideoAiReviewResult>(
-              `video:${String(accountId)}:${videoKey}`,
-            )
-          : null;
-      return {
-        hasGeminiApiKey: runtime.apiKey.length > 0,
-        configuredModel: runtime.model,
-        analysis,
-      };
-    },
-  );
-
-  app.post('/api/analyzer/ai/video', async (request, reply) => {
-    if (!isRecord(request.body)) {
-      return reply.code(400).send({
-        error: {
-          code: 'VALIDATION_ERROR',
-          userMessageUk: 'Некоректні дані для розбору відео.',
-        },
-      });
-    }
-
-    const accountId = parsePositiveId(request.body.accountId);
-    const videoKey =
-      typeof request.body.videoKey === 'string' ? request.body.videoKey.trim() : '';
-    if (accountId === null || videoKey.length === 0) {
-      return reply.code(400).send({
-        error: {
-          code: 'VALIDATION_ERROR',
-          userMessageUk: 'Вкажіть коректний канал і відео для розбору.',
-        },
-      });
-    }
-
-    const cacheKey = `video:${String(accountId)}:${videoKey}`;
-    const forceRefresh = request.body.forceRefresh === true;
-    if (!forceRefresh) {
-      const cached = repository.getAiAnalysis<VideoAiReviewResult>(cacheKey);
-      if (cached !== null) {
-        return reply.code(200).send({ analysis: cached, cached: true });
-      }
-    }
-
-    const runtime = readGeminiRuntimeConfig(
-      options.envFilePath !== undefined
-        ? { envFilePath: options.envFilePath }
-        : undefined,
-    );
-    if (runtime.apiKey.length === 0) {
-      return reply.code(400).send({
-        error: {
-          code: 'GEMINI_KEY_MISSING',
-          userMessageUk:
-            'Спочатку додайте безкоштовний ключ Gemini API у Налаштуваннях.',
-        },
-      });
-    }
-
-    const report = repository.getContentAnalyzerReport({ accountId });
-    const targetItem = report.items.find((it) => it.videoKey === videoKey);
-    if (!targetItem) {
-      return reply.code(404).send({
-        error: {
-          code: 'NOT_FOUND',
-          userMessageUk: 'Це відео не знайдено в останньому зрізі каналу.',
-        },
-      });
-    }
-
-    try {
-      const exec = await geminiAnalyzer.analyzeVideo({
-        apiKey: runtime.apiKey,
-        preferredModel: runtime.model,
-        item: targetItem,
-      });
-      const stored: StoredAiAnalysis<VideoAiReviewResult> = {
-        cacheKey,
-        kind: 'video',
-        modelUsed: exec.modelUsed,
-        fallbackUsed: exec.fallbackUsed,
-        attemptedModels: exec.attemptedModels,
-        videoCount: 1,
-        result: exec.result,
-        createdAt: new Date().toISOString(),
-      };
-      repository.saveAiAnalysis(stored);
-      return reply.code(200).send({ analysis: stored, cached: false });
-    } catch (error) {
-      if (error instanceof GeminiAnalyzerError) {
-        return reply.code(error.statusCode).send({
-          error: {
-            code: error.code,
-            userMessageUk: error.message,
-          },
-        });
-      }
-      return reply.code(502).send({
-        error: {
-          code: 'GEMINI_REQUEST_FAILED',
-          userMessageUk:
-            error instanceof Error
-              ? error.message
-              : 'Не вдалося розібрати відео через Gemini.',
-        },
-      });
-    }
-  });
-
-  app.get<{ Querystring: { cacheKey?: string } }>(
-    '/api/analyzer/ai/viral',
-    async (request) => {
-      const runtime = readGeminiRuntimeConfig(
-        options.envFilePath !== undefined
-          ? { envFilePath: options.envFilePath }
-          : undefined,
-      );
-      const cacheKey = request.query.cacheKey?.trim();
-      const analysis =
-        cacheKey && cacheKey.length > 0
-          ? repository.getAiAnalysis<ViralPlaybookResult>(`viral:${cacheKey}`)
-          : null;
-      return {
-        hasGeminiApiKey: runtime.apiKey.length > 0,
-        configuredModel: runtime.model,
-        analysis,
-      };
-    },
-  );
-
-  app.post('/api/analyzer/ai/viral', async (request, reply) => {
-    if (!isRecord(request.body) || typeof request.body.cacheKey !== 'string') {
-      return reply.code(400).send({
-        error: {
-          code: 'VALIDATION_ERROR',
-          userMessageUk: 'Некоректні параметри формули хітів.',
-        },
-      });
-    }
-
-    const cacheKey = request.body.cacheKey.trim();
-    if (cacheKey.length === 0) {
-      return reply.code(400).send({
-        error: {
-          code: 'VALIDATION_ERROR',
-          userMessageUk: 'Не вказано ключ вибірки для формули хітів.',
-        },
-      });
-    }
-
-    const viralCacheKey = `viral:${cacheKey}`;
-    const forceRefresh = request.body.forceRefresh === true;
-    if (!forceRefresh) {
-      const cached = repository.getAiAnalysis<ViralPlaybookResult>(viralCacheKey);
-      if (cached !== null) {
-        return reply.code(200).send({ analysis: cached, cached: true });
-      }
-    }
-
-    const runtime = readGeminiRuntimeConfig(
-      options.envFilePath !== undefined
-        ? { envFilePath: options.envFilePath }
-        : undefined,
-    );
-    if (runtime.apiKey.length === 0) {
-      return reply.code(400).send({
-        error: {
-          code: 'GEMINI_KEY_MISSING',
-          userMessageUk:
-            'Спочатку вставте безкоштовний ключ Gemini API у Налаштуваннях, щоб збирати формулу хітів.',
-        },
-      });
-    }
-
-    const from =
-      typeof request.body.from === 'string' && request.body.from.trim().length > 0
-        ? request.body.from.trim()
-        : undefined;
-    const to =
-      typeof request.body.to === 'string' && request.body.to.trim().length > 0
-        ? request.body.to.trim()
-        : undefined;
-    const folderId =
-      request.body.folderId === 'unassigned'
-        ? 'unassigned'
-        : parsePositiveId(request.body.folderId) ?? undefined;
-    const accountId = parsePositiveId(request.body.accountId) ?? undefined;
-    const platform = isValidPlatform(request.body.platform)
-      ? request.body.platform
-      : undefined;
-    const scopeTitle =
-      typeof request.body.scopeTitle === 'string' &&
-      request.body.scopeTitle.trim().length > 0
-        ? request.body.scopeTitle.trim()
-        : 'Усі сторінки';
-
-    const report = repository.getContentAnalyzerReport({
-      ...(from !== undefined ? { from } : {}),
-      ...(to !== undefined ? { to } : {}),
-      ...(folderId !== undefined ? { folderId } : {}),
-      ...(accountId !== undefined ? { accountId } : {}),
-      ...(platform !== undefined ? { platform } : {}),
-    });
-
-    if (report.summary.totalVideos === 0) {
-      return reply.code(400).send({
-        error: {
-          code: 'EMPTY_SCOPE',
-          userMessageUk: 'У цій вибірці ще немає відео для формули хітів.',
-        },
-      });
-    }
-
-    try {
-      const reviewedViral: ReviewedVideoDigest[] = [];
-      for (const item of report.items) {
-        const storedReview = repository.getAiAnalysis<VideoAiReviewResult>(
-          `video:${String(item.accountId)}:${item.videoKey}`,
-        );
-        if (storedReview === null) {
-          continue;
-        }
-        reviewedViral.push({
-          accountId: item.accountId,
-          videoKey: item.videoKey,
-          title: item.title,
-          platform: item.platform,
-          accountName: item.accountName,
-          views: item.views,
-          outlierScore: item.outlierScore,
-          tier: item.tier,
-          review: storedReview.result,
-        });
-      }
-
-      reviewedViral.sort((a, b) => {
-        const aHit = a.tier === 'hit' ? 1 : 0;
-        const bHit = b.tier === 'hit' ? 1 : 0;
-        if (aHit !== bHit) {
-          return bHit - aHit;
-        }
-        return b.outlierScore - a.outlierScore || b.views - a.views;
-      });
-
-      const topViralDigests = reviewedViral.slice(0, 8);
-      const runPlaybook =
-        geminiAnalyzer.analyzeViralPlaybook ?? analyzeViralPlaybookWithGemini;
-      const exec = await runPlaybook({
-        apiKey: runtime.apiKey,
-        preferredModel: runtime.model,
-        scopeTitle,
-        viralVideos: topViralDigests,
-        report,
-      });
-
-      const stored: StoredAiAnalysis<ViralPlaybookResult> = {
-        cacheKey: viralCacheKey,
-        kind: 'scope',
-        modelUsed: exec.modelUsed,
-        fallbackUsed: exec.fallbackUsed,
-        attemptedModels: exec.attemptedModels,
-        videoCount:
-          topViralDigests.length > 0 ? topViralDigests.length : report.summary.hitCount,
-        result: exec.result,
-        createdAt: new Date().toISOString(),
-      };
-      repository.saveAiAnalysis(stored);
-      return reply.code(200).send({ analysis: stored, cached: false });
-    } catch (error) {
-      if (error instanceof GeminiAnalyzerError) {
-        return reply.code(error.statusCode).send({
-          error: {
-            code: error.code,
-            userMessageUk: error.message,
-          },
-        });
-      }
-      return reply.code(502).send({
-        error: {
-          code: 'GEMINI_REQUEST_FAILED',
-          userMessageUk:
-            error instanceof Error
-              ? error.message
-              : 'Не вдалося сформувати формулу хітів через Gemini.',
-        },
-      });
-    }
+  registerAnalyzerRoutes(app, {
+    repository,
+    ...(options.geminiAnalyzer !== undefined
+      ? { geminiAnalyzer: options.geminiAnalyzer }
+      : {}),
+    ...(options.envFilePath !== undefined
+      ? { envFilePath: options.envFilePath }
+      : {}),
   });
 
   const staticDir = options.staticDir ?? resolve(process.cwd(), 'web', 'dist');
