@@ -11,11 +11,13 @@ import {
 import {
   Bookmark,
   FolderPlus,
+  GripVertical,
   Inbox,
   Layers,
   MoreHorizontal,
   Pencil,
   Settings,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -25,6 +27,7 @@ import type {
 
 import type { Folder, FolderSummary } from '../types';
 import { formatCompactNumber } from '../utils/format';
+import type { AppRoute } from './DashboardHeader';
 
 export type ActiveFolderFilter =
   | { kind: 'all' }
@@ -32,6 +35,7 @@ export type ActiveFolderFilter =
   | { kind: 'folder'; folderId: number };
 
 export interface FolderSidebarProps {
+  activeRoute: AppRoute;
   activeFilter: ActiveFolderFilter;
   onSelectFilter: (filter: ActiveFolderFilter) => void;
   folders: readonly FolderSummary[];
@@ -53,6 +57,7 @@ export interface FolderSidebarProps {
 }
 
 export function FolderSidebar({
+  activeRoute,
   activeFilter,
   onSelectFilter,
   folders,
@@ -72,6 +77,8 @@ export function FolderSidebar({
   onStepResize,
   onToggleCollapsed,
 }: FolderSidebarProps) {
+  const isAnalyzerMode = activeRoute === 'analyzer';
+  const showUnassignedItem = folders.length > 0 && unassignedAccountsCount > 0;
   const handleResizerKeyDown = (
     event: ReactKeyboardEvent<HTMLDivElement>,
   ): void => {
@@ -103,11 +110,15 @@ export function FolderSidebar({
                 <Tooltip
                   position="right"
                   withArrow
-                  label={`Усі сторінки · ${
-                    globalTotalViews > 0
-                      ? formatCompactNumber(globalTotalViews)
-                      : String(totalAccountsCount)
-                  }`}
+                  label={
+                    isAnalyzerMode
+                      ? `Усі сторінки · ${String(totalAccountsCount)} стор.`
+                      : `Усі сторінки · ${
+                          globalTotalViews > 0
+                            ? formatCompactNumber(globalTotalViews)
+                            : String(totalAccountsCount)
+                        }`
+                  }
                 >
                   <button
                     type="button"
@@ -119,20 +130,22 @@ export function FolderSidebar({
                   </button>
                 </Tooltip>
 
-                <Tooltip
-                  position="right"
-                  withArrow
-                  label={`Без папки · ${String(unassignedAccountsCount)}`}
-                >
-                  <button
-                    type="button"
-                    className={`sidebar-item is-collapsed ${activeFilter.kind === 'unassigned' ? 'is-active' : ''}`}
-                    aria-label="Без папки"
-                    onClick={() => onSelectFilter({ kind: 'unassigned' })}
+                {showUnassignedItem && (
+                  <Tooltip
+                    position="right"
+                    withArrow
+                    label={`Без папки · ${String(unassignedAccountsCount)}`}
                   >
-                    <Inbox size={16} style={{ flexShrink: 0 }} />
-                  </button>
-                </Tooltip>
+                    <button
+                      type="button"
+                      className={`sidebar-item is-collapsed ${activeFilter.kind === 'unassigned' ? 'is-active' : ''}`}
+                      aria-label="Без папки"
+                      onClick={() => onSelectFilter({ kind: 'unassigned' })}
+                    >
+                      <Inbox size={16} style={{ flexShrink: 0 }} />
+                    </button>
+                  </Tooltip>
+                )}
 
                 {folders.length > 0 && <div className="sidebar-collapsed-divider" />}
 
@@ -141,8 +154,9 @@ export function FolderSidebar({
                     activeFilter.kind === 'folder' &&
                     activeFilter.folderId === folder.id;
                   const monogram = folder.name.trim().slice(0, 2) || '•';
-                  const countLabel =
-                    totalViews > 0
+                  const countLabel = isAnalyzerMode
+                    ? `${String(accountCount)} стор.`
+                    : totalViews > 0
                       ? formatCompactNumber(totalViews)
                       : `${String(accountCount)} стор.`;
 
@@ -151,7 +165,11 @@ export function FolderSidebar({
                       key={folder.id}
                       position="right"
                       withArrow
-                      label={`${folder.name} · ${countLabel}`}
+                      label={
+                        isAnalyzerMode
+                          ? `Аналізувати «${folder.name}» · ${countLabel}`
+                          : `${folder.name} · ${countLabel}`
+                      }
                     >
                       <button
                         type="button"
@@ -175,6 +193,20 @@ export function FolderSidebar({
               </>
             ) : (
               <>
+                {isAnalyzerMode && (
+                  <div className="sidebar-analyzer-hint">
+                    <Group gap={6} wrap="nowrap">
+                      <Sparkles size={13} color="#fbbf24" aria-hidden="true" />
+                      <Text size="xs" fw={600}>
+                        Зріз аналізу
+                      </Text>
+                    </Group>
+                    <Text size="xs" c="dimmed" lh={1.4} mt={3}>
+                      Натисніть на папку — аналізатор і AI-висновки перерахуються лише по ній.
+                    </Text>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   className={`sidebar-item ${activeFilter.kind === 'all' ? 'is-active' : ''}`}
@@ -192,48 +224,54 @@ export function FolderSidebar({
                     Усі сторінки
                   </span>
                   <span className="sidebar-count tabular-nums">
-                    {globalTotalViews > 0
-                      ? formatCompactNumber(globalTotalViews)
-                      : totalAccountsCount}
+                    {isAnalyzerMode
+                      ? `${String(totalAccountsCount)} стор.`
+                      : globalTotalViews > 0
+                        ? formatCompactNumber(globalTotalViews)
+                        : totalAccountsCount}
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  className={`sidebar-item ${activeFilter.kind === 'unassigned' ? 'is-active' : ''}`}
-                  onClick={() => onSelectFilter({ kind: 'unassigned' })}
-                >
-                  <Inbox size={15} style={{ flexShrink: 0, opacity: 0.8 }} />
-                  <span
-                    style={{
-                      flex: 1,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
+                {showUnassignedItem && (
+                  <button
+                    type="button"
+                    className={`sidebar-item ${activeFilter.kind === 'unassigned' ? 'is-active' : ''}`}
+                    onClick={() => onSelectFilter({ kind: 'unassigned' })}
                   >
-                    Без папки
-                  </span>
-                  <span className="sidebar-count tabular-nums">
-                    {unassignedAccountsCount}
-                  </span>
-                </button>
+                    <Inbox size={15} style={{ flexShrink: 0, opacity: 0.8 }} />
+                    <span
+                      style={{
+                        flex: 1,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      Без папки
+                    </span>
+                    <span className="sidebar-count tabular-nums">
+                      {unassignedAccountsCount}
+                    </span>
+                  </button>
+                )}
 
                 <Group justify="space-between" px={10} mt="md" mb={4}>
                   <Text size="xs" fw={600} c="dimmed">
                     Папки / ГЕО
                   </Text>
-                  <Tooltip label="Нова папка або ГЕО">
-                    <ActionIcon
-                      variant="subtle"
-                      color="gray"
-                      size="xs"
-                      onClick={onCreateFolder}
-                      aria-label="Створити нову папку"
-                    >
-                      <FolderPlus size={14} />
-                    </ActionIcon>
-                  </Tooltip>
+                  {!isAnalyzerMode && (
+                    <Tooltip label="Нова папка або ГЕО">
+                      <ActionIcon
+                        variant="subtle"
+                        color="gray"
+                        size="xs"
+                        onClick={onCreateFolder}
+                        aria-label="Створити нову папку"
+                      >
+                        <FolderPlus size={14} />
+                      </ActionIcon>
+                    </Tooltip>
+                  )}
                 </Group>
 
                 {folders.length === 0 ? (
@@ -252,7 +290,7 @@ export function FolderSidebar({
                         <button
                           type="button"
                           className={`sidebar-item ${isSelected ? 'is-active' : ''}`}
-                          style={{ paddingInlineEnd: 30 }}
+                          style={isAnalyzerMode ? undefined : { paddingInlineEnd: 30 }}
                           onClick={() =>
                             onSelectFilter({ kind: 'folder', folderId: folder.id })
                           }
@@ -277,46 +315,50 @@ export function FolderSidebar({
                             className="sidebar-count tabular-nums"
                             title={`${String(accountCount)} стор.`}
                           >
-                            {totalViews > 0
-                              ? formatCompactNumber(totalViews)
-                              : accountCount}
+                            {isAnalyzerMode
+                              ? `${String(accountCount)} стор.`
+                              : totalViews > 0
+                                ? formatCompactNumber(totalViews)
+                                : accountCount}
                           </span>
                         </button>
 
-                        <Menu
-                          position="bottom-end"
-                          withinPortal
-                          shadow="md"
-                          width={180}
-                        >
-                          <Menu.Target>
-                            <ActionIcon
-                              className="folder-more-btn"
-                              variant="subtle"
-                              color="gray"
-                              size="xs"
-                              style={{ position: 'absolute', insetInlineEnd: 6 }}
-                              aria-label={`Меню папки ${folder.name}`}
-                            >
-                              <MoreHorizontal size={14} />
-                            </ActionIcon>
-                          </Menu.Target>
-                          <Menu.Dropdown>
-                            <Menu.Item
-                              leftSection={<Pencil size={13} />}
-                              onClick={() => onEditFolder(folder)}
-                            >
-                              Перейменувати
-                            </Menu.Item>
-                            <Menu.Item
-                              color="red"
-                              leftSection={<Trash2 size={13} />}
-                              onClick={() => onDeleteFolder(folder)}
-                            >
-                              Видалити папку
-                            </Menu.Item>
-                          </Menu.Dropdown>
-                        </Menu>
+                        {!isAnalyzerMode && (
+                          <Menu
+                            position="bottom-end"
+                            withinPortal
+                            shadow="md"
+                            width={180}
+                          >
+                            <Menu.Target>
+                              <ActionIcon
+                                className="folder-more-btn"
+                                variant="subtle"
+                                color="gray"
+                                size="xs"
+                                style={{ position: 'absolute', insetInlineEnd: 6 }}
+                                aria-label={`Меню папки ${folder.name}`}
+                              >
+                                <MoreHorizontal size={14} />
+                              </ActionIcon>
+                            </Menu.Target>
+                            <Menu.Dropdown>
+                              <Menu.Item
+                                leftSection={<Pencil size={13} />}
+                                onClick={() => onEditFolder(folder)}
+                              >
+                                Перейменувати
+                              </Menu.Item>
+                              <Menu.Item
+                                color="red"
+                                leftSection={<Trash2 size={13} />}
+                                onClick={() => onDeleteFolder(folder)}
+                              >
+                                Видалити папку
+                              </Menu.Item>
+                            </Menu.Dropdown>
+                          </Menu>
+                        )}
                       </div>
                     );
                   })
@@ -328,42 +370,64 @@ export function FolderSidebar({
 
         {collapsed ? (
           <Stack gap={4} align="center" pb={10} px={6}>
-            <Tooltip position="right" withArrow label="Нова папка / ГЕО">
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                size="lg"
-                radius="md"
-                onClick={onCreateFolder}
-                aria-label="Нова папка або ГЕО"
-              >
-                <FolderPlus size={16} />
-              </ActionIcon>
-            </Tooltip>
-            <Tooltip position="right" withArrow label="Закладка Reels (IG/FB)">
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                size="lg"
-                radius="md"
-                onClick={onOpenBookmarkletModal}
-                aria-label="Закладка Reels (IG/FB)"
-              >
-                <Bookmark size={16} />
-              </ActionIcon>
-            </Tooltip>
-            <Tooltip position="right" withArrow label="Налаштування">
+            {!isAnalyzerMode && (
+              <>
+                <Tooltip position="right" withArrow label="Нова папка / ГЕО">
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    size="lg"
+                    radius="md"
+                    onClick={onCreateFolder}
+                    aria-label="Нова папка або ГЕО"
+                  >
+                    <FolderPlus size={16} />
+                  </ActionIcon>
+                </Tooltip>
+                <Tooltip position="right" withArrow label="Закладка Reels (IG/FB)">
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    size="lg"
+                    radius="md"
+                    onClick={onOpenBookmarkletModal}
+                    aria-label="Закладка Reels (IG/FB)"
+                  >
+                    <Bookmark size={16} />
+                  </ActionIcon>
+                </Tooltip>
+              </>
+            )}
+            <Tooltip
+              position="right"
+              withArrow
+              label={isAnalyzerMode ? 'Налаштування AI' : 'Налаштування'}
+            >
               <ActionIcon
                 variant="subtle"
                 color="gray"
                 size="lg"
                 radius="md"
                 onClick={onOpenMetaSettings}
-                aria-label="Налаштування"
+                aria-label={isAnalyzerMode ? 'Налаштування AI' : 'Налаштування'}
               >
                 <Settings size={16} />
               </ActionIcon>
             </Tooltip>
+          </Stack>
+        ) : isAnalyzerMode ? (
+          <Stack gap={2} px={10} pb={10}>
+            <Button
+              variant="subtle"
+              color="gray"
+              justify="flex-start"
+              fullWidth
+              size="xs"
+              leftSection={<Settings size={14} />}
+              onClick={onOpenMetaSettings}
+            >
+              Налаштування AI
+            </Button>
           </Stack>
         ) : (
           <div>
@@ -430,12 +494,20 @@ export function FolderSidebar({
         aria-valuemin={74}
         aria-valuemax={380}
         tabIndex={0}
-        title="Потягніть для зміни ширини (подвійний клік — скинути)"
+        title={
+          collapsed
+            ? 'Потягніть вправо або натисніть, щоб розгорнути панель'
+            : 'Потягніть для зміни ширини · Клік — згорнути · Подвійний клік — скинути'
+        }
         className={`obsidian-rail-resizer ${isResizing ? 'is-resizing' : ''}`}
         onPointerDown={onStartResize}
         onDoubleClick={onResetWidth}
         onKeyDown={handleResizerKeyDown}
-      />
+      >
+        <span className="obsidian-rail-handle" aria-hidden="true">
+          <GripVertical size={12} strokeWidth={2.2} />
+        </span>
+      </div>
     </div>
   );
 }

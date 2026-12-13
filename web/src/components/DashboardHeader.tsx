@@ -11,8 +11,6 @@ import {
 import {
   BarChart3,
   Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
   Plus,
   RefreshCw,
   Sparkles,
@@ -27,10 +25,9 @@ export type AppRoute = 'dashboard' | 'analyzer';
 export interface DashboardHeaderProps {
   activeRoute: AppRoute;
   onNavigateRoute: (route: AppRoute) => void;
+  showNavBurger: boolean;
   navOpened: boolean;
   onToggleNav: () => void;
-  sidebarCollapsed: boolean;
-  onToggleSidebarCollapsed: () => void;
   sectionTitle: string;
   sectionColor?: string;
   sectionCount: number;
@@ -44,10 +41,9 @@ export interface DashboardHeaderProps {
 export function DashboardHeader({
   activeRoute,
   onNavigateRoute,
+  showNavBurger,
   navOpened,
   onToggleNav,
-  sidebarCollapsed,
-  onToggleSidebarCollapsed,
   sectionTitle,
   sectionColor,
   sectionCount,
@@ -86,38 +82,15 @@ export function DashboardHeader({
   return (
     <Group h="100%" px="md" justify="space-between" wrap="nowrap">
       <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-        <Burger
-          opened={navOpened}
-          onClick={onToggleNav}
-          hiddenFrom="sm"
-          size="sm"
-          aria-label="Відкрити панель папок"
-        />
-        <Tooltip
-          label={
-            sidebarCollapsed
-              ? 'Розгорнути панель (Ctrl+B)'
-              : 'Згорнути панель (Ctrl+B)'
-          }
-        >
-          <ActionIcon
-            variant="subtle"
-            color="gray"
+        {showNavBurger && (
+          <Burger
+            opened={navOpened}
+            onClick={onToggleNav}
+            hiddenFrom="sm"
             size="sm"
-            visibleFrom="sm"
-            onClick={onToggleSidebarCollapsed}
-            aria-label={
-              sidebarCollapsed ? 'Розгорнути бічну панель' : 'Згорнути бічну панель'
-            }
-            aria-expanded={!sidebarCollapsed}
-          >
-            {sidebarCollapsed ? (
-              <PanelLeftOpen size={16} />
-            ) : (
-              <PanelLeftClose size={16} />
-            )}
-          </ActionIcon>
-        </Tooltip>
+            aria-label="Відкрити панель папок"
+          />
+        )}
         <span className="obsidian-logo-badge" aria-hidden="true">
           <BarChart3 size={16} strokeWidth={2.2} />
         </span>

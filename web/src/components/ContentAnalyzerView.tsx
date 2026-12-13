@@ -96,6 +96,9 @@ type AnalyzerSortBy = 'outlier' | 'views' | 'date';
 
 export interface ContentAnalyzerViewProps {
   activeFilter: ActiveFolderFilter;
+  activeFolderColor?: string;
+  hasFolders: boolean;
+  onResetFolderFilter: () => void;
   sectionTitle: string;
   folderScopedAccounts: readonly AccountOverview[];
   datePreset: VideoDatePreset;
@@ -128,6 +131,9 @@ function formatOutlierMultiplier(score: number): string {
 
 export function ContentAnalyzerView({
   activeFilter,
+  activeFolderColor,
+  hasFolders,
+  onResetFolderFilter,
   sectionTitle,
   folderScopedAccounts,
   datePreset,
@@ -422,13 +428,19 @@ export function ContentAnalyzerView({
 
   const accountSelectData = useMemo(
     () => [
-      { value: 'all', label: `Усі сторінки (${String(folderScopedAccounts.length)})` },
+      {
+        value: 'all',
+        label:
+          activeFilter.kind === 'folder'
+            ? `Усі в «${sectionTitle}» (${String(folderScopedAccounts.length)})`
+            : `Усі сторінки (${String(folderScopedAccounts.length)})`,
+      },
       ...folderScopedAccounts.map(({ account }) => ({
         value: String(account.id),
         label: `${account.name} (${PLATFORM_LABELS[account.platform]})`,
       })),
     ],
-    [folderScopedAccounts],
+    [activeFilter.kind, sectionTitle, folderScopedAccounts],
   );
 
   const allSelectableTags = useMemo(() => {
@@ -604,14 +616,49 @@ export function ContentAnalyzerView({
       <div className="obsidian-bento-card" style={{ gap: 12 }}>
         <Group justify="space-between" align="flex-start" wrap="wrap" gap="sm">
           <div>
-            <Group gap={8} align="center">
+            <Group gap={8} align="center" wrap="wrap">
               <Sparkles size={16} color="#fbbf24" aria-hidden="true" />
               <Text fw={700} size="md">
-                Аналізатор контенту · {sectionTitle}
+                Аналізатор контенту
               </Text>
+              <span className="obsidian-scope-pill">
+                {activeFilter.kind === 'folder' && activeFolderColor && (
+                  <span
+                    className="color-dot"
+                    style={{
+                      backgroundColor: `var(--mantine-color-${activeFolderColor}-6)`,
+                    }}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{sectionTitle}</span>
+                {activeFilter.kind === 'folder' && (
+                  <button
+                    type="button"
+                    className="obsidian-scope-pill-clear"
+                    aria-label="Показати всі сторінки"
+                    title="Показати всі сторінки"
+                    onClick={onResetFolderFilter}
+                  >
+                    <X size={11} aria-hidden="true" />
+                  </button>
+                )}
+              </span>
+              {isLoading && report !== null && (
+                <Group gap={6} wrap="nowrap">
+                  <Loader size={12} />
+                  <Text size="xs" c="dimmed">
+                    Оновлюємо зріз…
+                  </Text>
+                </Group>
+              )}
             </Group>
-            <Text size="xs" c="dimmed" mt={2}>
-              Порівняння кожного ролика з медіаною його каналу, теги форматів та власна база ідей
+            <Text size="xs" c="dimmed" mt={4}>
+              {activeFilter.kind === 'folder'
+                ? `Аналізуємо ролики лише з папки «${sectionTitle}». Оберіть іншу папку зліва або натисніть ×, щоб повернути всі.`
+                : hasFolders
+                  ? 'Зараз аналізуються всі сторінки. Натисніть на папку зліва, щоб побачити зальоти та AI-висновки окремо по ній.'
+                  : 'Порівняння кожного ролика з медіаною його каналу, теги форматів та AI-підсумок.'}
             </Text>
           </div>
 
@@ -714,7 +761,13 @@ export function ContentAnalyzerView({
           </Stack>
         </div>
       ) : (
-        <>
+        <Stack
+          gap={14}
+          style={{
+            opacity: isLoading && report ? 0.62 : 1,
+            transition: 'opacity 150ms ease',
+          }}
+        >
           {/* Calm 3-Metric Strip */}
           <div className="obsidian-analyzer-strip" aria-label="Ключові цифри зрізу">
             <div className="obsidian-analyzer-strip-item">
@@ -1393,7 +1446,7 @@ export function ContentAnalyzerView({
               </Stack>
             </Tabs.Panel>
           </Tabs>
-        </>
+        </Stack>
       )}
 
       {/* Video AI Multimodal Review Modal */}

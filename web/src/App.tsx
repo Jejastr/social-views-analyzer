@@ -20,6 +20,7 @@ import {
   CheckCircle2,
   Download,
   Link2,
+  Plus,
 } from 'lucide-react';
 import {
   useCallback,
@@ -142,7 +143,7 @@ const SIDEBAR_DEFAULT_WIDTH = 256;
 const SIDEBAR_MIN_WIDTH = 190;
 const SIDEBAR_MAX_WIDTH = 380;
 const SIDEBAR_COLLAPSED_WIDTH = 74;
-const SIDEBAR_SNAP_COLLAPSE = 140;
+const SIDEBAR_SNAP_COLLAPSE = 136;
 
 function clampSidebarWidth(value: number): number {
   return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(value)));
@@ -187,7 +188,9 @@ export function App() {
     readInitialSidebarCollapsed,
   );
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const [dragSidebarWidth, setDragSidebarWidth] = useState<number | null>(null);
   const cleanupSidebarResizeRef = useRef<(() => void) | null>(null);
+  const resizeRafRef = useRef<number | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [activeFilter, setActiveFilter] = useState<ActiveFolderFilter>({
     kind: 'all',
@@ -474,6 +477,16 @@ export function App() {
       setActiveFilter({ kind: 'all' });
     }
   }, [activeFilter, activeFolderObj, isInitialLoading]);
+
+  useEffect(() => {
+    if (
+      activeFilter.kind === 'unassigned' &&
+      !isInitialLoading &&
+      (foldersList.length === 0 || unassignedCount === 0)
+    ) {
+      setActiveFilter({ kind: 'all' });
+    }
+  }, [activeFilter.kind, foldersList.length, isInitialLoading, unassignedCount]);
 
   const folderScopedAccounts = useMemo(() => {
     if (activeFilter.kind === 'all') {
@@ -1008,10 +1021,16 @@ export function App() {
   const hasTypedUrl = quickUrl.trim().length > 0;
   const showAddBar =
     isAddBarOpen || (!isInitialLoading && summary.totalAccounts === 0);
-  const effectiveSidebarCollapsed = !isMobile && sidebarCollapsed;
-  const effectiveSidebarWidth = effectiveSidebarCollapsed
-    ? SIDEBAR_COLLAPSED_WIDTH
-    : sidebarWidth;
+  const showSidebar = activeRoute === 'dashboard' || summary.folders.length > 0;
+  const isDraggingWidth = !isMobile && dragSidebarWidth !== null;
+  const effectiveSidebarWidth = isDraggingWidth
+    ? dragSidebarWidth
+    : !isMobile && sidebarCollapsed
+      ? SIDEBAR_COLLAPSED_WIDTH
+      : sidebarWidth;
+  const effectiveSidebarCollapsed = isDraggingWidth
+    ? dragSidebarWidth < SIDEBAR_SNAP_COLLAPSE
+    : !isMobile && sidebarCollapsed;
 
   useEffect(() => {
     try {
@@ -1050,6 +1069,9 @@ export function App() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
+      if (!showSidebar) {
+        return;
+      }
       if (
         !(event.ctrlKey || event.metaKey) ||
         event.altKey ||
@@ -1074,11 +1096,14 @@ export function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [showSidebar]);
 
   useEffect(() => {
     return () => {
       cleanupSidebarResizeRef.current?.();
+      if (resizeRafRef.current !== null) {
+        window.cancelAnimationFrame(resizeRafRef.current);
+      }
     };
   }, []);
 
@@ -1089,7 +1114,13 @@ export function App() {
       }
       event.preventDefault();
       cleanupSidebarResizeRef.current?.();
+      event.currentTarget.setPointerCapture?.(event.pointerId);
       setIsResizingSidebar(true);
+
+      const startX = event.clientX;
+      const startWidth = effectiveSidebarWidth;
+      let didDrag = false;
+      let latestWidth = startWidth;
 
       const previousCursor = document.body.style.cursor;
       const previousUserSelect = document.body.style.userSelect;
@@ -1097,31 +1128,61 @@ export function App() {
       document.body.style.userSelect = 'none';
 
       const handlePointerMove = (moveEvent: PointerEvent): void => {
-        const nextX = moveEvent.clientX;
-        if (nextX < SIDEBAR_SNAP_COLLAPSE) {
-          setSidebarCollapsed(true);
-        } else {
-          setSidebarCollapsed(false);
-          setSidebarWidth(clampSidebarWidth(nextX));
+        if (Math.abs(moveEvent.clientX - startX) >= 4) {
+          didDrag = true;
         }
+        const nextWidth = Math.min(
+          SIDEBAR_MAX_WIDTH,
+          Math.max(
+            SIDEBAR_COLLAPSED_WIDTH,
+            Math.round(startWidth + (moveEvent.clientX - startX)),
+          ),
+        );
+        latestWidth = nextWidth;
+        if (resizeRafRef.current !== null) {
+          window.cancelAnimationFrame(resizeRafRef.current);
+        }
+        resizeRafRef.current = window.requestAnimationFrame(() => {
+          resizeRafRef.current = null;
+          setDragSidebarWidth(nextWidth);
+        });
       };
 
-      const stopResize = (): void => {
+      const stopResize = (endEvent?: PointerEvent): void => {
+        if (resizeRafRef.current !== null) {
+          window.cancelAnimationFrame(resizeRafRef.current);
+          resizeRafRef.current = null;
+        }
         window.removeEventListener('pointermove', handlePointerMove);
         window.removeEventListener('pointerup', stopResize);
         window.removeEventListener('pointercancel', stopResize);
         document.body.style.cursor = previousCursor;
         document.body.style.userSelect = previousUserSelect;
         cleanupSidebarResizeRef.current = null;
+        setDragSidebarWidth(null);
         setIsResizingSidebar(false);
+
+        if (!didDrag) {
+          if (endEvent?.type === 'pointerup' && endEvent.detail === 1) {
+            setSidebarCollapsed((prev) => !prev);
+          }
+          return;
+        }
+
+        if (latestWidth < SIDEBAR_SNAP_COLLAPSE) {
+          setSidebarCollapsed(true);
+        } else {
+          setSidebarCollapsed(false);
+          setSidebarWidth(clampSidebarWidth(latestWidth));
+        }
       };
 
-      cleanupSidebarResizeRef.current = stopResize;
+      cleanupSidebarResizeRef.current = () => stopResize();
       window.addEventListener('pointermove', handlePointerMove);
       window.addEventListener('pointerup', stopResize);
       window.addEventListener('pointercancel', stopResize);
     },
-    [isMobile],
+    [isMobile, effectiveSidebarWidth],
   );
 
   const handleResetSidebarWidth = useCallback(() => {
@@ -1154,11 +1215,15 @@ export function App() {
   return (
     <AppShell
       header={{ height: 54 }}
-      transitionDuration={isResizingSidebar ? 0 : 180}
+      transitionDuration={isResizingSidebar ? 0 : 220}
+      transitionTimingFunction="cubic-bezier(0.2, 0, 0, 1)"
       navbar={{
         width: isMobile ? SIDEBAR_DEFAULT_WIDTH : effectiveSidebarWidth,
         breakpoint: 'sm',
-        collapsed: { mobile: !navOpened },
+        collapsed: {
+          mobile: !navOpened || !showSidebar,
+          desktop: !showSidebar,
+        },
       }}
       padding="lg"
       classNames={{
@@ -1170,10 +1235,9 @@ export function App() {
         <DashboardHeader
           activeRoute={activeRoute}
           onNavigateRoute={navigateToRoute}
+          showNavBurger={showSidebar}
           navOpened={navOpened}
           onToggleNav={toggleNav}
-          sidebarCollapsed={effectiveSidebarCollapsed}
-          onToggleSidebarCollapsed={() => setSidebarCollapsed((prev) => !prev)}
           sectionTitle={sectionTitle}
           sectionColor={activeFolderObj?.color}
           sectionCount={visibleAccounts.length}
@@ -1187,6 +1251,7 @@ export function App() {
 
       <AppShell.Navbar>
         <FolderSidebar
+          activeRoute={activeRoute}
           activeFilter={activeFilter}
           onSelectFilter={(filter) => {
             setActiveFilter(filter);
@@ -1207,7 +1272,7 @@ export function App() {
           onDeleteFolder={(folder) => setDeletingFolder(folder)}
           onOpenBookmarkletModal={() => setIsBookmarkletModalOpen(true)}
           onOpenMetaSettings={() => {
-            setSettingsInitialTab('backup');
+            setSettingsInitialTab(activeRoute === 'analyzer' ? 'ai' : 'backup');
             setIsMetaSettingsOpen(true);
           }}
           collapsed={effectiveSidebarCollapsed}
@@ -1224,6 +1289,9 @@ export function App() {
         {activeRoute === 'analyzer' ? (
           <ContentAnalyzerView
             activeFilter={activeFilter}
+            activeFolderColor={activeFolderObj?.color}
+            hasFolders={foldersList.length > 0}
+            onResetFolderFilter={() => setActiveFilter({ kind: 'all' })}
             sectionTitle={sectionTitle}
             folderScopedAccounts={folderScopedAccounts}
             datePreset={dashboardDatePreset}
@@ -1524,16 +1592,27 @@ export function App() {
               className="obsidian-bento-card"
               style={{ padding: '40px 24px', textAlign: 'center' }}
             >
-              <Stack align="center" gap={6} maw={440} mx="auto">
+              <Stack align="center" gap={8} maw={460} mx="auto">
                 <Text fw={600} size="md">
                   {activeFilter.kind === 'folder'
                     ? `Папка «${activeFolderObj?.name ?? ''}» порожня`
                     : 'Ще немає доданих сторінок'}
                 </Text>
                 <Text size="sm" c="dimmed">
-                  Вставте посилання на канал або профіль у капсулу вище та натисніть
-                  «Порахувати» — усі короткі відео та сума їхніх переглядів з’являться тут.
+                  {activeFilter.kind === 'folder'
+                    ? 'Додайте нову сторінку прямо в цю папку або перенесіть існуючу через меню ⋯ → «Редагувати» на вкладці «Усі сторінки».'
+                    : 'Вставте посилання на канал або профіль у капсулу вище та натисніть «Порахувати» — усі короткі відео та сума їхніх переглядів з’являться тут.'}
                 </Text>
+                {activeFilter.kind === 'folder' && (
+                  <Button
+                    size="xs"
+                    mt={4}
+                    leftSection={<Plus size={14} />}
+                    onClick={() => setIsAddBarOpen(true)}
+                  >
+                    Додати сторінку в цю папку
+                  </Button>
+                )}
               </Stack>
             </div>
           ) : (
