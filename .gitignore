@@ -15,6 +15,7 @@ cookies.txt
 # Local SQLite database & runtime data
 data/
 bin/
+exports/
 *.db
 *.db-shm
 *.db-wal
