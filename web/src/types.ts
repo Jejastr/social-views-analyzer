@@ -162,6 +162,7 @@ export interface AnalyzedVideoItem {
   tags: string[];
   note: string;
   isFavorite: boolean;
+  hasAiReview?: boolean;
 }
 
 export interface TagPerformanceStat {
@@ -232,9 +233,13 @@ export interface ScopeAiSummaryResult {
   whatFails: Array<{ issue: string; evidence: string }>;
   nextIdeas: Array<{ title: string; why: string }>;
   actionPlan: string[];
+  reviewedVideosCount?: number;
+  reviewedHitsCount?: number;
+  reviewedUnderperformCount?: number;
 }
 
 export interface VideoAiReviewResult {
+  coreTopic?: string;
   hookFirst3Sec: string;
   baitTrigger: string;
   retentionNotes: string;

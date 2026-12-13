@@ -40,6 +40,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
+  ApiRequestError,
   fetchContentAnalyzer,
   fetchScopeAiSummary,
   fetchVideoAiReview,
@@ -57,6 +58,7 @@ import type {
   StoredAiAnalysis,
   VideoAiReviewResult,
 } from '../types';
+import { selectVideosForScopeReview } from '../utils/analyzerSelection';
 import { copyTextToClipboard } from '../utils/browserActions';
 import {
   extractIsoCalendarDate,
@@ -93,6 +95,14 @@ const DATE_PRESETS: readonly { value: VideoDatePreset; label: string }[] = [
 
 type TierFilter = 'all' | 'hit' | 'underperform' | 'favorite' | 'annotated';
 type AnalyzerSortBy = 'outlier' | 'views' | 'date';
+
+interface ScopeAiProgressState {
+  stage: 'watching' | 'synthesizing';
+  current: number;
+  total: number;
+  currentLabel: string;
+  skipped: number;
+}
 
 export interface ContentAnalyzerViewProps {
   activeFilter: ActiveFolderFilter;
@@ -170,7 +180,11 @@ export function ContentAnalyzerView({
   const [scopeAiAnalysis, setScopeAiAnalysis] =
     useState<StoredAiAnalysis<ScopeAiSummaryResult> | null>(null);
   const [isLoadingScopeAi, setIsLoadingScopeAi] = useState(false);
+  const [scopeProgress, setScopeProgress] = useState<ScopeAiProgressState | null>(
+    null,
+  );
   const [scopeAiError, setScopeAiError] = useState<string | null>(null);
+  const scopeCancelRef = useRef(false);
 
   const [aiVideoItem, setAiVideoItem] = useState<AnalyzedVideoItem | null>(null);
   const [videoAiAnalysis, setVideoAiAnalysis] =
@@ -261,7 +275,8 @@ export function ContentAnalyzerView({
     };
   }, [scopeCacheKey, refreshTrigger]);
 
-  const handleGenerateScopeAi = async (forceRefresh = false): Promise<void> => {
+  const handleGenerateScopeAi = async (_forceRefresh = false): Promise<void> => {
+    scopeCancelRef.current = false;
     setScopeAiError(null);
     setIsLoadingScopeAi(true);
 
@@ -277,6 +292,62 @@ export function ContentAnalyzerView({
       selectedPlatform !== 'all' ? (selectedPlatform as Platform) : undefined;
 
     try {
+      const selection = selectVideosForScopeReview(report?.items ?? [], 4, 2);
+      const toWatch = selection.ordered.filter(({ item }) => !item.hasAiReview);
+      const totalSteps = toWatch.length + 1;
+      let watchedIdx = 0;
+      let skippedCount = 0;
+
+      if (selection.ordered.length > 0) {
+        for (const { item, role } of selection.ordered) {
+          if (scopeCancelRef.current) {
+            break;
+          }
+          if (item.hasAiReview) {
+            continue;
+          }
+          watchedIdx += 1;
+          const rolePrefix = role === 'hit' ? 'Заліт' : 'Слабке відео';
+          setScopeProgress({
+            stage: 'watching',
+            current: watchedIdx,
+            total: totalSteps,
+            currentLabel: `Дивимось ${rolePrefix.toLowerCase()}: ${item.title ?? item.accountName}`,
+            skipped: skippedCount,
+          });
+          try {
+            await generateVideoAiReview({
+              accountId: item.accountId,
+              videoKey: item.videoKey,
+              forceRefresh: false,
+            });
+          } catch (videoError) {
+            if (
+              videoError instanceof ApiRequestError &&
+              (videoError.code === 'GEMINI_AUTH_ERROR' ||
+                videoError.code === 'GEMINI_KEY_MISSING' ||
+                videoError.status === 401)
+            ) {
+              throw videoError;
+            }
+            skippedCount += 1;
+          }
+        }
+      }
+
+      if (scopeCancelRef.current) {
+        await loadReport();
+        return;
+      }
+
+      setScopeProgress({
+        stage: 'synthesizing',
+        current: totalSteps,
+        total: totalSteps,
+        currentLabel: 'Зводимо AI-висновок по змісту переглянутих відео…',
+        skipped: skippedCount,
+      });
+
       const res = await generateScopeAiSummary({
         cacheKey: scopeCacheKey,
         scopeTitle: resolvedPeriod.periodLabelUk
@@ -287,9 +358,10 @@ export function ContentAnalyzerView({
         ...(folderParam !== undefined ? { folderId: folderParam } : {}),
         ...(accountIdParam !== undefined ? { accountId: accountIdParam } : {}),
         ...(platformParam !== undefined ? { platform: platformParam } : {}),
-        forceRefresh,
+        forceRefresh: true,
       });
       setScopeAiAnalysis(res.analysis);
+      await loadReport();
     } catch (error) {
       setScopeAiError(
         error instanceof Error
@@ -297,6 +369,7 @@ export function ContentAnalyzerView({
           : 'Не вдалося виконати AI-підсумок через Gemini.',
       );
     } finally {
+      setScopeProgress(null);
       setIsLoadingScopeAi(false);
     }
   };
@@ -889,8 +962,10 @@ export function ContentAnalyzerView({
                           </Group>
                           <Text size="xs" c="dimmed" mt={2}>
                             {scopeAiAnalysis
-                              ? `Оновлено ${formatDateTime(scopeAiAnalysis.createdAt)} · зріз із ${formatNumber(scopeAiAnalysis.videoCount)} відео`
-                              : 'Натисніть кнопку праворуч — Gemini стисло розкладе зальоти, провали та ідеї.'}
+                              ? (scopeAiAnalysis.result.reviewedVideosCount ?? 0) > 0
+                                ? `Оновлено ${formatDateTime(scopeAiAnalysis.createdAt)} · переглянуто ${String(scopeAiAnalysis.result.reviewedVideosCount)} відео (${String(scopeAiAnalysis.result.reviewedHitsCount ?? 0)} зальоти + ${String(scopeAiAnalysis.result.reviewedUnderperformCount ?? 0)} слабших)`
+                                : `Оновлено ${formatDateTime(scopeAiAnalysis.createdAt)} · зріз із ${formatNumber(scopeAiAnalysis.videoCount)} відео`
+                              : 'Натисніть кнопку праворуч — Gemini реально перегляне ваші зальоти й слабкі відео (про що там говориться, хук 0–3 сек, подача) та збере головні висновки.'}
                           </Text>
                         </div>
 
@@ -911,7 +986,7 @@ export function ContentAnalyzerView({
                               void handleGenerateScopeAi(Boolean(scopeAiAnalysis))
                             }
                           >
-                            {scopeAiAnalysis ? 'Оновити' : 'Зробити AI-підсумок'}
+                            {scopeAiAnalysis ? 'Оновити' : 'Проаналізувати відео'}
                           </Button>
                           <Tooltip label="Налаштування Gemini API">
                             <ActionIcon
@@ -927,6 +1002,57 @@ export function ContentAnalyzerView({
                           </Tooltip>
                         </Group>
                       </Group>
+
+                      {scopeProgress && (
+                        <div className="obsidian-progress-bar-card" role="status" aria-live="polite">
+                          <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+                            <Group gap={8} wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
+                              <Loader size={13} color="yellow" style={{ flexShrink: 0 }} />
+                              <Text size="xs" fw={500} truncate>
+                                {scopeProgress.currentLabel}
+                              </Text>
+                            </Group>
+                            <Group gap={8} wrap="nowrap">
+                              {scopeProgress.skipped > 0 && (
+                                <Text size="xs" c="dimmed">
+                                  пропущено {scopeProgress.skipped}
+                                </Text>
+                              )}
+                              <Text size="xs" c="dimmed" className="tabular-nums">
+                                {scopeProgress.current} / {scopeProgress.total}
+                              </Text>
+                              <Button
+                                type="button"
+                                size="compact-xs"
+                                variant="subtle"
+                                color="gray"
+                                onClick={() => {
+                                  scopeCancelRef.current = true;
+                                }}
+                              >
+                                Зупинити
+                              </Button>
+                            </Group>
+                          </Group>
+                          <div className="obsidian-progress-track" aria-hidden="true">
+                            <div
+                              className="obsidian-progress-fill"
+                              style={{
+                                width: `${String(
+                                  Math.max(
+                                    8,
+                                    Math.round(
+                                      (scopeProgress.current /
+                                        Math.max(1, scopeProgress.total)) *
+                                        100,
+                                    ),
+                                  ),
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
 
                       {scopeAiError && (
                         <Alert color="orange" variant="light" radius="md" p="xs">
@@ -1417,12 +1543,12 @@ export function ContentAnalyzerView({
                             <Button
                               type="button"
                               size="compact-xs"
-                              variant="light"
-                              color="yellow"
+                              variant={item.hasAiReview ? 'light' : 'subtle'}
+                              color={item.hasAiReview ? 'yellow' : 'gray'}
                               leftSection={<Sparkles size={12} />}
                               onClick={() => void openVideoAiModal(item)}
                             >
-                              AI-розбір
+                              {item.hasAiReview ? 'Розбір ✓' : 'AI-розбір'}
                             </Button>
 
                             <Button
@@ -1522,6 +1648,17 @@ export function ContentAnalyzerView({
 
                 {videoAiAnalysis ? (
                   <Stack gap="sm">
+                    {videoAiAnalysis.result.coreTopic && (
+                      <div className="obsidian-ai-subbox">
+                        <Text size="xs" fw={700} style={{ color: '#fbbf24' }}>
+                          Про що це відео
+                        </Text>
+                        <Text size="xs" lh={1.5}>
+                          {videoAiAnalysis.result.coreTopic}
+                        </Text>
+                      </div>
+                    )}
+
                     <div className="obsidian-ai-subbox">
                       <Text size="xs" fw={700} style={{ color: '#fbbf24' }}>
                         Перші 0–3 секунди (Хук)

@@ -30,6 +30,7 @@ import {
   type Folder,
   type FolderColor,
   type Platform,
+  type ReviewedVideoDigest,
   type ScopeAiSummaryResult,
   type SnapshotSource,
   type StoredAiAnalysis,
@@ -1451,11 +1452,47 @@ export async function buildServer(
     }
 
     try {
+      const reviewedStrong: ReviewedVideoDigest[] = [];
+      const reviewedWeak: ReviewedVideoDigest[] = [];
+
+      for (const item of report.items) {
+        const storedReview = repository.getAiAnalysis<VideoAiReviewResult>(
+          `video:${String(item.accountId)}:${item.videoKey}`,
+        );
+        if (storedReview === null) {
+          continue;
+        }
+        const digest: ReviewedVideoDigest = {
+          accountId: item.accountId,
+          videoKey: item.videoKey,
+          title: item.title,
+          platform: item.platform,
+          accountName: item.accountName,
+          views: item.views,
+          outlierScore: item.outlierScore,
+          tier: item.tier,
+          review: storedReview.result,
+        };
+        if (item.tier === 'underperform' || (item.tier === 'normal' && item.outlierScore < 1.0)) {
+          reviewedWeak.push(digest);
+        } else {
+          reviewedStrong.push(digest);
+        }
+      }
+
+      reviewedStrong.sort((a, b) => b.outlierScore - a.outlierScore || b.views - a.views);
+      reviewedWeak.sort((a, b) => a.outlierScore - b.outlierScore || a.views - b.views);
+      const reviewedVideos = [
+        ...reviewedStrong.slice(0, 8),
+        ...reviewedWeak.slice(0, 5),
+      ];
+
       const exec = await geminiAnalyzer.analyzeScope({
         apiKey: runtime.apiKey,
         preferredModel: runtime.model,
         scopeTitle,
         report,
+        reviewedVideos,
       });
       const stored: StoredAiAnalysis<ScopeAiSummaryResult> = {
         cacheKey,

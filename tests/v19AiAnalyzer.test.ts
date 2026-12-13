@@ -10,7 +10,11 @@ import {
   isAuthGeminiError,
   isRetryableGeminiError,
 } from '../src/ai/geminiAnalyzer.js';
-import { analyzeAccountVideoSets } from '../src/core/contentAnalyzer.js';
+import {
+  analyzeAccountVideoSets,
+  selectVideosForScopeReview,
+} from '../src/core/contentAnalyzer.js';
+import type { AnalyzedVideoItem, ReviewedVideoDigest } from '../src/core/types.js';
 import { AnalyticsRepository } from '../src/db/repository.js';
 import { buildServer } from '../src/server/app.js';
 import {
@@ -20,7 +24,7 @@ import {
 } from '../src/server/envSettings.js';
 
 describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
-  it('computes factual autoInsights from video titles, platforms, and weekdays', () => {
+  it('computes factual autoInsights from platforms and weekdays without caption-based heuristics', () => {
     const baseAccount = {
       id: 1,
       name: 'ТТ Канал',
@@ -48,8 +52,9 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
             { id: 2, snapshotId: 1, position: 1, externalId: '2', title: 'Байт…', url: null, views: 8000, isPinned: false, publishedAt: '2026-12-07' },
             { id: 3, snapshotId: 1, position: 2, externalId: '3', title: 'Питання?', url: null, views: 9000, isPinned: false, publishedAt: '2026-12-07' },
             { id: 4, snapshotId: 1, position: 3, externalId: '4', title: 'Звичайний заголовок дуже довгий про різні речі у житті', url: null, views: 500, isPinned: false, publishedAt: '2026-12-08' },
-            { id: 5, snapshotId: 1, position: 4, externalId: '5', title: 'Ще один дуже довгий опис без жодної інтриги взагалі', url: null, views: 600, isPinned: false, publishedAt: '2026-12-08' },
-            { id: 6, snapshotId: 1, position: 5, externalId: '6', title: 'Третій дуже спокійний та розлогий опис про будній день', url: null, views: 700, isPinned: false, publishedAt: '2026-12-08' },
+            { id: 5, snapshotId: 1, position: 4, externalId: '5', title: 'Ще один ролик', url: null, views: 600, isPinned: false, publishedAt: '2026-12-08' },
+            { id: 6, snapshotId: 1, position: 5, externalId: '6', title: 'Третій ролик', url: null, views: 700, isPinned: false, publishedAt: '2026-12-08' },
+            { id: 10, snapshotId: 1, position: 6, externalId: '10', title: 'Четвертий ролик', url: null, views: 800, isPinned: false, publishedAt: '2026-12-08' },
           ],
         },
         {
@@ -64,9 +69,59 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
       new Map(),
     );
 
-    expect(report.autoInsights.length).toBeGreaterThanOrEqual(2);
-    expect(report.autoInsights.some((i) => i.id === 'hook-punctuation')).toBe(true);
-    expect(report.autoInsights.some((i) => i.id === 'title-length')).toBe(true);
+    expect(report.autoInsights.some((i) => i.id === 'platform-edge')).toBe(true);
+    expect(report.autoInsights.some((i) => i.id === 'best-weekday')).toBe(true);
+    expect(report.autoInsights.some((i) => i.id === 'hook-punctuation')).toBe(false);
+    expect(report.autoInsights.some((i) => i.id === 'title-length')).toBe(false);
+  });
+
+  it('selectVideosForScopeReview picks hits + underperformers, skips missing URLs, and deduplicates cross-posted titles', () => {
+    const makeItem = (
+      id: number,
+      title: string | null,
+      url: string | null,
+      views: number,
+      outlierScore: number,
+      platform: AnalyzedVideoItem['platform'] = 'tiktok',
+    ): AnalyzedVideoItem => ({
+      videoKey: `ext:v${String(id)}`,
+      accountId: platform === 'tiktok' ? 1 : 2,
+      accountName: platform === 'tiktok' ? 'ТТ' : 'YT',
+      platform,
+      folderId: null,
+      projectName: null,
+      title,
+      url,
+      views,
+      publishedAt: '2026-12-10',
+      isPinned: false,
+      channelMedianViews: 1000,
+      outlierScore,
+      tier: outlierScore >= 2.5 ? 'hit' : outlierScore <= 0.45 ? 'underperform' : 'normal',
+      titleWordCount: title ? title.split(/\s+/).length : 0,
+      tags: [],
+      note: '',
+      isFavorite: false,
+    });
+
+    const items: AnalyzedVideoItem[] = [
+      makeItem(1, 'Спільний хіт тижня', null, 50000, 50), // missing URL -> skipped
+      makeItem(2, 'Спільний хіт тижня', 'https://tiktok.com/@a/video/2', 40000, 40, 'tiktok'),
+      makeItem(3, '  спільний   хіт тижня ', 'https://youtube.com/shorts/3', 30000, 30, 'youtube'), // cross-post dup -> skipped
+      makeItem(4, 'Другий заліт без повтору', 'https://youtube.com/shorts/4', 12000, 12, 'youtube'),
+      makeItem(5, 'Слабке відео 1', 'https://tiktok.com/@a/video/5', 90, 0.09, 'tiktok'),
+      makeItem(6, 'Слабке відео 2', 'https://tiktok.com/@a/video/6', 150, 0.15, 'tiktok'),
+    ];
+
+    const selection = selectVideosForScopeReview(items, 2, 2);
+    expect(selection.hits.map((h) => h.videoKey)).toEqual(['ext:v2', 'ext:v4']);
+    expect(selection.underperformers.map((u) => u.videoKey)).toEqual(['ext:v5', 'ext:v6']);
+    expect(selection.ordered.map((o) => `${o.role}:${o.item.videoKey}`)).toEqual([
+      'hit:ext:v2',
+      'hit:ext:v4',
+      'underperform:ext:v5',
+      'underperform:ext:v6',
+    ]);
   });
 
   it('automatically falls back across Gemini models on 503/429/403 and aborts immediately on 401 auth error', async () => {
@@ -135,19 +190,24 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
     });
 
     let scopeCalls = 0;
+    let lastReviewedPassed: readonly ReviewedVideoDigest[] = [];
     const app = await buildServer({
       repository: repo,
       envFilePath,
       geminiAnalyzer: {
-        analyzeScope: async ({ preferredModel }) => {
+        analyzeScope: async ({ preferredModel, reviewedVideos = [] }) => {
           scopeCalls += 1;
+          lastReviewedPassed = reviewedVideos;
           return {
             result: {
-              verdict: 'Питання у заголовку дає 9× приріст.',
+              verdict: 'Питання у перші секунди відео дає 9× приріст.',
               whatWorks: [{ pattern: 'Провокаційне питання', evidence: 'Хітовий Шортс? (9 000)' }],
               whatFails: [{ issue: 'Буденні теми', evidence: 'Третій ролик (900)' }],
               nextIdeas: [{ title: 'Чому це працює?', why: 'Закликає до дискусії' }],
-              actionPlan: ['Ставити питання у перші 2 слова'],
+              actionPlan: ['Ставити питання у перші 2 секунди'],
+              reviewedVideosCount: reviewedVideos.length,
+              reviewedHitsCount: reviewedVideos.filter((r) => r.tier === 'hit').length,
+              reviewedUnderperformCount: reviewedVideos.filter((r) => r.tier !== 'hit').length,
             },
             modelUsed: 'gemini-3.5-flash-lite',
             fallbackUsed: preferredModel !== 'gemini-3.5-flash-lite',
@@ -156,6 +216,7 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
         },
         analyzeVideo: async () => ({
           result: {
+            coreTopic: 'Суперечка про ціни',
             hookFirst3Sec: 'Різке питання з першої секунди',
             baitTrigger: 'Конфлікт очікувань',
             retentionNotes: 'Швидка нарізка без пауз',
@@ -231,9 +292,36 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
       });
       expect(videoRes.statusCode).toBe(200);
       expect(
-        (videoRes.json() as { analysis: { result: { suggestedTags: string[] } } }).analysis.result
-          .suggestedTags,
-      ).toEqual(['байт', 'питання']);
+        (videoRes.json() as { analysis: { result: { coreTopic?: string; suggestedTags: string[] } } }).analysis
+          .result,
+      ).toMatchObject({
+        coreTopic: 'Суперечка про ціни',
+        suggestedTags: ['байт', 'питання'],
+      });
+
+      // Analyzer report now exposes hasAiReview: true for reviewed video
+      const analyzerRes = await app.inject({ method: 'GET', url: '/api/analyzer' });
+      expect(analyzerRes.statusCode).toBe(200);
+      const analyzerItems = (analyzerRes.json() as { items: AnalyzedVideoItem[] }).items;
+      expect(analyzerItems.find((i) => i.videoKey === 'ext:s1')?.hasAiReview).toBe(true);
+      expect(analyzerItems.find((i) => i.videoKey === 'ext:s2')?.hasAiReview).toBe(false);
+
+      // Refreshing scope AI passes cached video reviews (with coreTopic) into analyzeScope
+      const refreshScopeRes = await app.inject({
+        method: 'POST',
+        url: '/api/analyzer/ai/scope',
+        payload: {
+          cacheKey: 'scope:f:all:a:all:p:all:*:*',
+          scopeTitle: 'Усі сторінки',
+          forceRefresh: true,
+        },
+      });
+      expect(refreshScopeRes.statusCode).toBe(200);
+      expect(lastReviewedPassed).toHaveLength(1);
+      expect(lastReviewedPassed[0]).toMatchObject({
+        videoKey: 'ext:s1',
+        review: { coreTopic: 'Суперечка про ціни' },
+      });
 
       // Backup preserves aiAnalyses
       const backup = repo.exportBackup();

@@ -213,6 +213,7 @@ export interface AnalyzedVideoItem {
   tags: string[];
   note: string;
   isFavorite: boolean;
+  hasAiReview?: boolean;
 }
 
 export interface TagPerformanceStat {
@@ -283,15 +284,31 @@ export interface ScopeAiSummaryResult {
   whatFails: Array<{ issue: string; evidence: string }>;
   nextIdeas: Array<{ title: string; why: string }>;
   actionPlan: string[];
+  reviewedVideosCount?: number;
+  reviewedHitsCount?: number;
+  reviewedUnderperformCount?: number;
 }
 
 export interface VideoAiReviewResult {
+  coreTopic?: string;
   hookFirst3Sec: string;
   baitTrigger: string;
   retentionNotes: string;
   weakSpot: string;
   howToRepeat: string;
   suggestedTags: string[];
+}
+
+export interface ReviewedVideoDigest {
+  accountId: number;
+  videoKey: string;
+  title: string | null;
+  platform: Platform;
+  accountName: string;
+  views: number;
+  outlierScore: number;
+  tier: VideoPerformanceTier;
+  review: VideoAiReviewResult;
 }
 
 export interface StoredAiAnalysis<T> {

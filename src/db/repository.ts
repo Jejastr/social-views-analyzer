@@ -1162,7 +1162,19 @@ export class AnalyticsRepository {
       annotationMap.set(buildAnnotationLookupKey(ann.accountId, ann.videoKey), ann);
     }
 
-    return analyzeAccountVideoSets(accountSets, annotationMap, undatedVideoCount);
+    const report = analyzeAccountVideoSets(accountSets, annotationMap, undatedVideoCount);
+    const reviewedRows = this.db
+      .prepare(`SELECT cache_key FROM ai_analyses WHERE kind = 'video'`)
+      .all() as unknown as Array<{ cache_key: string }>;
+    const reviewedKeys = new Set(reviewedRows.map((row) => row.cache_key));
+
+    for (const item of report.items) {
+      item.hasAiReview = reviewedKeys.has(
+        `video:${String(item.accountId)}:${item.videoKey}`,
+      );
+    }
+
+    return report;
   }
 
   public getAiAnalysis<T>(cacheKey: string): StoredAiAnalysis<T> | null {
