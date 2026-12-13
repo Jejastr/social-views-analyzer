@@ -1320,20 +1320,7 @@ body {
   background-color: var(--obsidian-subtle);
 }
 
-/* v1.9.2 Contextual Sidebar Hint & Analyzer Scope Pill */
-.sidebar-analyzer-hint {
-  margin-block-end: 6px;
-  padding: 10px 11px;
-  border-radius: 12px;
-  background-color: rgba(245, 158, 11, 0.08);
-  border: 1px solid rgba(251, 191, 36, 0.2);
-}
-
-[data-mantine-color-scheme='light'] .sidebar-analyzer-hint {
-  background-color: rgba(245, 158, 11, 0.09);
-  border-color: rgba(217, 119, 6, 0.22);
-}
-
+/* v1.9.2 Analyzer Scope Pill */
 .obsidian-scope-pill {
   display: inline-flex;
   align-items: center;

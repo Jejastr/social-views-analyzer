@@ -73,9 +73,12 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
     expect(report.autoInsights.some((i) => i.id === 'best-weekday')).toBe(true);
     expect(report.autoInsights.some((i) => i.id === 'hook-punctuation')).toBe(false);
     expect(report.autoInsights.some((i) => i.id === 'title-length')).toBe(false);
+    expect(
+      report.autoInsights.every((i) => !`${i.title} ${i.detail}`.toLowerCase().includes('медіан')),
+    ).toBe(true);
   });
 
-  it('selectVideosForScopeReview picks hits + underperformers, skips missing URLs, and deduplicates cross-posted titles', () => {
+  it('selectVideosForScopeReview picks hits + underperformers, skips dead cross-post copies, and skips missing URLs', () => {
     const makeItem = (
       id: number,
       title: string | null,
@@ -111,6 +114,7 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
       makeItem(4, 'Другий заліт без повтору', 'https://youtube.com/shorts/4', 12000, 12, 'youtube'),
       makeItem(5, 'Слабке відео 1', 'https://tiktok.com/@a/video/5', 90, 0.09, 'tiktok'),
       makeItem(6, 'Слабке відео 2', 'https://tiktok.com/@a/video/6', 150, 0.15, 'tiktok'),
+      makeItem(7, 'Спільний хіт тижня', 'https://youtube.com/shorts/7', 1, 0, 'youtube'), // dead cross-post copy of TikTok hit -> excluded from underperformers!
     ];
 
     const selection = selectVideosForScopeReview(items, 2, 2);

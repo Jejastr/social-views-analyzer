@@ -198,7 +198,7 @@ export function MetaSettingsModal({
         JSON.stringify(payload, null, 2),
       );
       setBackupNotice(
-        `Бекап збережено (${String(payload.accounts.length)} стор., ${String(payload.snapshots.length)} підрахунків).`,
+        `Копію даних збережено (${String(payload.accounts.length)} стор., ${String(payload.snapshots.length)} підрахунків).`,
       );
     } catch (error) {
       setErrorMessage(
@@ -248,7 +248,7 @@ export function MetaSettingsModal({
     try {
       const result = await restoreBackupData(pendingBackup);
       setPendingBackup(null);
-      const message = `Відновлено з бекапу: ${String(result.foldersCount)} пап., ${String(result.accountsCount)} стор., ${String(result.snapshotsCount)} підрахунків.`;
+      const message = `Дані відновлено (${String(result.foldersCount)} пап., ${String(result.accountsCount)} стор., ${String(result.snapshotsCount)} підрахунків).`;
       if (onBackupRestored) {
         onBackupRestored(message);
       } else {
@@ -300,13 +300,13 @@ export function MetaSettingsModal({
           >
             <Tabs.List mb="md">
               <Tabs.Tab value="ai" leftSection={<Sparkles size={14} />}>
-                AI (Gemini)
+                AI-аналіз
               </Tabs.Tab>
               <Tabs.Tab value="backup" leftSection={<HardDrive size={14} />}>
-                Бекап
+                Копія даних
               </Tabs.Tab>
               <Tabs.Tab value="sources" leftSection={<KeyRound size={14} />}>
-                YouTube / Meta
+                Ключі соцмереж
               </Tabs.Tab>
             </Tabs.List>
 
@@ -326,7 +326,7 @@ export function MetaSettingsModal({
                 </Group>
 
                 <Text size="xs" c="dimmed" lh={1.5}>
-                  Потрібен для 1-клік AI-підсумків і відеорозбору в розділі «Аналізатор».{' '}
+                  Потрібен для AI-розбору ваших відео в розділі «Аналізатор».{' '}
                   <a
                     href="https://aistudio.google.com/apikey"
                     target="_blank"
@@ -402,7 +402,7 @@ export function MetaSettingsModal({
                     disabled={isRestoringBackup}
                     onClick={() => void handleExportBackup()}
                   >
-                    Зберегти бекап
+                    Зберегти копію
                   </Button>
 
                   <Button

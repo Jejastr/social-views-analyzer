@@ -343,7 +343,7 @@ async function downloadVideoToTempDir(url: string): Promise<{
           '--max-filesize',
           '20M',
           '-f',
-          'mp4[height<=480]/worst[ext=mp4]/mp4/best',
+          'mp4[height<=360]/mp4[height<=480]/worst[ext=mp4]/mp4/best',
           '-o',
           outputTemplate,
           url,
@@ -575,7 +575,7 @@ export async function analyzeVideoWithGemini(params: {
 
     let activeFile = uploaded;
     if (uploadedFileName) {
-      for (let attempt = 0; attempt < 24; attempt += 1) {
+      for (let attempt = 0; attempt < 45; attempt += 1) {
         const stateName = String(activeFile.state ?? '');
         if (stateName === 'ACTIVE') {
           break;
@@ -587,7 +587,7 @@ export async function analyzeVideoWithGemini(params: {
             502,
           );
         }
-        await new Promise((resolve) => setTimeout(resolve, 2500));
+        await new Promise((resolve) => setTimeout(resolve, 1200));
         activeFile = await ai.files.get({ name: uploadedFileName });
       }
     }

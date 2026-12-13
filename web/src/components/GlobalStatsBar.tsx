@@ -173,7 +173,7 @@ export function GlobalStatsBar({
       <div className="obsidian-bento-card">
         <Group justify="space-between" align="center" gap="xs">
           <Text size="xs" c="dimmed" fw={500}>
-            Загальний обсяг · {scopedTitle}
+            Усього переглядів · {scopedTitle}
           </Text>
           {realTotalDelta !== 0 && (
             <span
@@ -197,7 +197,7 @@ export function GlobalStatsBar({
             {formatNumber(totalViews)}
           </Text>
           <Text size="xs" c="dimmed" className="tabular-nums">
-            {formatNumber(videoCount)} відео · середнє {formatNumber(averageViews)}
+            {formatNumber(videoCount)} відео · у середньому {formatNumber(averageViews)} на відео
           </Text>
         </Group>
 

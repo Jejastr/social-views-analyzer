@@ -17,7 +17,6 @@ import {
   MoreHorizontal,
   Pencil,
   Settings,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -193,20 +192,6 @@ export function FolderSidebar({
               </>
             ) : (
               <>
-                {isAnalyzerMode && (
-                  <div className="sidebar-analyzer-hint">
-                    <Group gap={6} wrap="nowrap">
-                      <Sparkles size={13} color="#fbbf24" aria-hidden="true" />
-                      <Text size="xs" fw={600}>
-                        Зріз аналізу
-                      </Text>
-                    </Group>
-                    <Text size="xs" c="dimmed" lh={1.4} mt={3}>
-                      Натисніть на папку — аналізатор і AI-висновки перерахуються лише по ній.
-                    </Text>
-                  </div>
-                )}
-
                 <button
                   type="button"
                   className={`sidebar-item ${activeFilter.kind === 'all' ? 'is-active' : ''}`}
@@ -257,7 +242,7 @@ export function FolderSidebar({
 
                 <Group justify="space-between" px={10} mt="md" mb={4}>
                   <Text size="xs" fw={600} c="dimmed">
-                    Папки / ГЕО
+                    {isAnalyzerMode ? 'Що аналізуємо' : 'Папки / ГЕО'}
                   </Text>
                   {!isAnalyzerMode && (
                     <Tooltip label="Нова папка або ГЕО">
@@ -384,32 +369,28 @@ export function FolderSidebar({
                     <FolderPlus size={16} />
                   </ActionIcon>
                 </Tooltip>
-                <Tooltip position="right" withArrow label="Закладка Reels (IG/FB)">
+                <Tooltip position="right" withArrow label="Збір Reels (IG / FB)">
                   <ActionIcon
                     variant="subtle"
                     color="gray"
                     size="md"
                     radius="md"
                     onClick={onOpenBookmarkletModal}
-                    aria-label="Закладка Reels (IG/FB)"
+                    aria-label="Збір Reels (IG / FB)"
                   >
                     <Bookmark size={16} />
                   </ActionIcon>
                 </Tooltip>
               </>
             )}
-            <Tooltip
-              position="right"
-              withArrow
-              label={isAnalyzerMode ? 'Налаштування AI' : 'Налаштування'}
-            >
+            <Tooltip position="right" withArrow label="Налаштування">
               <ActionIcon
                 variant="subtle"
                 color="gray"
                 size="md"
                 radius="md"
                 onClick={onOpenMetaSettings}
-                aria-label={isAnalyzerMode ? 'Налаштування AI' : 'Налаштування'}
+                aria-label="Налаштування"
               >
                 <Settings size={16} />
               </ActionIcon>
@@ -424,11 +405,11 @@ export function FolderSidebar({
               fullWidth
               size="xs"
               className="sidebar-footer-btn"
-              title="Налаштування AI"
+              title="Налаштування"
               leftSection={<Settings size={14} />}
               onClick={onOpenMetaSettings}
             >
-              Налаштування AI
+              Налаштування
             </Button>
           </Stack>
         ) : (
@@ -470,11 +451,11 @@ export function FolderSidebar({
                 fullWidth
                 size="xs"
                 className="sidebar-footer-btn"
-                title="Закладка Reels (IG/FB)"
+                title="Збір Reels (IG / FB)"
                 leftSection={<Bookmark size={14} />}
                 onClick={onOpenBookmarkletModal}
               >
-                Закладка Reels (IG/FB)
+                Збір Reels (IG / FB)
               </Button>
               <Button
                 variant="subtle"
