@@ -1224,6 +1224,7 @@ export function App() {
             onChangeDatePreset={setDashboardDatePreset}
             onChangeFromDate={setDashboardFromDate}
             onChangeToDate={setDashboardToDate}
+            onOpenSettings={() => setIsMetaSettingsOpen(true)}
             refreshTrigger={drawerRefreshTrigger}
           />
         ) : (
@@ -1668,7 +1669,10 @@ export function App() {
       <MetaSettingsModal
         opened={isMetaSettingsOpen}
         onClose={() => setIsMetaSettingsOpen(false)}
-        onSaved={(msg) => setStatusMessage(msg)}
+        onSaved={(msg) => {
+          setStatusMessage(msg);
+          setDrawerRefreshTrigger((n) => n + 1);
+        }}
         onBackupRestored={(msg) => {
           setActiveFilter({ kind: 'all' });
           setStatusMessage(msg);

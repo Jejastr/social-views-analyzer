@@ -165,6 +165,7 @@ export interface BackupPayload {
   accounts: Account[];
   snapshots: BackupSnapshotEntry[];
   annotations?: VideoAnnotationRecord[];
+  aiAnalyses?: StoredAiAnalysis<unknown>[];
 }
 
 export interface BackupRestoreSummary {
@@ -257,5 +258,49 @@ export interface ContentAnalyzerResponse {
   tagStats: TagPerformanceStat[];
   titleLengthStats: TitleLengthBucketStat[];
   availableTags: string[];
+  autoInsights: AutoInsightItem[];
   undatedVideoCount: number;
+}
+
+export const GEMINI_MODELS = [
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-4-neon',
+] as const;
+export type GeminiModelId = (typeof GEMINI_MODELS)[number];
+
+export interface AutoInsightItem {
+  id: string;
+  kind: 'positive' | 'info' | 'warning';
+  title: string;
+  detail: string;
+}
+
+export interface ScopeAiSummaryResult {
+  verdict: string;
+  whatWorks: Array<{ pattern: string; evidence: string }>;
+  whatFails: Array<{ issue: string; evidence: string }>;
+  nextIdeas: Array<{ title: string; why: string }>;
+  actionPlan: string[];
+}
+
+export interface VideoAiReviewResult {
+  hookFirst3Sec: string;
+  baitTrigger: string;
+  retentionNotes: string;
+  weakSpot: string;
+  howToRepeat: string;
+  suggestedTags: string[];
+}
+
+export interface StoredAiAnalysis<T> {
+  cacheKey: string;
+  kind: 'scope' | 'video';
+  modelUsed: string;
+  fallbackUsed: boolean;
+  attemptedModels: string[];
+  videoCount: number;
+  result: T;
+  createdAt: string;
 }

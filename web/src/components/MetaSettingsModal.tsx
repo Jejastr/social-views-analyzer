@@ -8,11 +8,12 @@ import {
   Loader,
   Modal,
   PasswordInput,
+  Select,
   Stack,
   Text,
   TextInput,
 } from '@mantine/core';
-import { Download, KeyRound, Settings, Upload } from 'lucide-react';
+import { Download, ExternalLink, KeyRound, Settings, Sparkles, Upload } from 'lucide-react';
 import {
   useEffect,
   useRef,
@@ -27,8 +28,27 @@ import {
   restoreBackupData,
   saveMetaSettings,
 } from '../api';
-import type { BackupPayload } from '../types';
+import type { BackupPayload, GeminiModelId } from '../types';
 import { triggerJsonDownload } from '../utils/browserActions';
+
+const GEMINI_MODEL_OPTIONS: readonly { value: GeminiModelId; label: string }[] = [
+  {
+    value: 'gemini-4-hydrogen',
+    label: 'Gemini 4 Hydrogen (Рекомендовано · Безкоштовний тариф)',
+  },
+  {
+    value: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash-Lite (Найшвидша · Безкоштовний тариф)',
+  },
+  {
+    value: 'gemini-3.1-flash-lite',
+    label: 'Gemini 3.1 Flash-Lite (Резервна економна · Безкоштовний тариф)',
+  },
+  {
+    value: 'gemini-4-neon',
+    label: 'Gemini 4 Neon (Максимальна глибина · Платний тариф)',
+  },
+];
 
 export interface MetaSettingsModalProps {
   opened: boolean;
@@ -75,6 +95,11 @@ export function MetaSettingsModal({
   const [igAccountId, setIgAccountId] = useState('');
   const [fbPageId, setFbPageId] = useState('');
 
+  const [hasSavedGeminiKey, setHasSavedGeminiKey] = useState(false);
+  const [newGeminiKey, setNewGeminiKey] = useState('');
+  const [clearGeminiKey, setClearGeminiKey] = useState(false);
+  const [geminiModel, setGeminiModel] = useState<GeminiModelId>('gemini-4-hydrogen');
+
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -88,6 +113,8 @@ export function MetaSettingsModal({
     setClearYtKey(false);
     setNewMetaToken('');
     setClearMetaToken(false);
+    setNewGeminiKey('');
+    setClearGeminiKey(false);
     setIsLoading(true);
 
     fetchMetaSettings()
@@ -96,6 +123,8 @@ export function MetaSettingsModal({
         setHasSavedMetaToken(view.hasToken);
         setIgAccountId(view.instagramBusinessAccountId);
         setFbPageId(view.facebookPageId);
+        setHasSavedGeminiKey(view.hasGeminiApiKey);
+        setGeminiModel(view.geminiModel);
       })
       .catch((error: unknown) => {
         setErrorMessage(
@@ -122,9 +151,14 @@ export function MetaSettingsModal({
         ...(clearMetaToken ? { clearToken: true } : {}),
         instagramBusinessAccountId: igAccountId.trim(),
         facebookPageId: fbPageId.trim(),
+        ...(newGeminiKey.trim().length > 0 ? { geminiApiKey: newGeminiKey.trim() } : {}),
+        ...(clearGeminiKey ? { clearGeminiApiKey: true } : {}),
+        geminiModel,
       });
       setHasSavedYtKey(updated.hasYoutubeApiKey);
       setHasSavedMetaToken(updated.hasToken);
+      setHasSavedGeminiKey(updated.hasGeminiApiKey);
+      setGeminiModel(updated.geminiModel);
       onSaved('Налаштування збережено локально.');
       onClose();
     } catch (error) {
@@ -323,6 +357,79 @@ export function MetaSettingsModal({
                   </Stack>
                 </Alert>
               )}
+            </Stack>
+
+            <Divider />
+
+            <Stack gap="xs">
+              <Group justify="space-between" align="center">
+                <Group gap={6}>
+                  <Sparkles size={15} color="#fbbf24" />
+                  <Text size="xs" fw={600}>
+                    AI-аналізатор (Google Gemini API)
+                  </Text>
+                </Group>
+                <Badge
+                  size="sm"
+                  variant="light"
+                  color={hasSavedGeminiKey ? 'teal' : 'gray'}
+                >
+                  {hasSavedGeminiKey ? 'Підключено' : 'Не підключено'}
+                </Badge>
+              </Group>
+
+              <Text size="xs" c="dimmed" lh={1.45}>
+                Для 1-клік підсумків та розбору роликів на сторінці «Аналізатор».{' '}
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: '#fbbf24', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                >
+                  <span>Отримати безкоштовний ключ у Google AI Studio</span>
+                  <ExternalLink size={11} aria-hidden="true" />
+                </a>
+              </Text>
+
+              <PasswordInput
+                size="xs"
+                label={
+                  hasSavedGeminiKey
+                    ? 'Новий ключ Gemini API (залиште порожнім, щоб не змінювати)'
+                    : 'Ключ Gemini API'
+                }
+                name="geminiApiKey"
+                placeholder="AIzaSy..."
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                disabled={clearGeminiKey}
+                value={newGeminiKey}
+                onChange={(e) => setNewGeminiKey(e.currentTarget.value)}
+              />
+
+              {hasSavedGeminiKey && (
+                <Checkbox
+                  size="xs"
+                  name="clearGeminiApiKey"
+                  label="Видалити збережений ключ Gemini API"
+                  checked={clearGeminiKey}
+                  onChange={(e) => setClearGeminiKey(e.currentTarget.checked)}
+                />
+              )}
+
+              <Select
+                size="xs"
+                label="Пріоритетна модель Gemini"
+                description="Якщо модель перевантажена або недоступна на безкоштовному тарифі, програма автоматично спробує наступну модель у списку."
+                data={[...GEMINI_MODEL_OPTIONS]}
+                value={geminiModel}
+                onChange={(val) => {
+                  if (val) {
+                    setGeminiModel(val as GeminiModelId);
+                  }
+                }}
+              />
             </Stack>
 
             <Divider />

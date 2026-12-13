@@ -35,6 +35,7 @@ import {
   type Platform,
   type SnapshotRecord,
   type SnapshotSource,
+  type StoredAiAnalysis,
   type StoredVideoRecord,
   type UpdateAccountInput,
   type UpdateFolderInput,
@@ -801,6 +802,7 @@ export class AnalyticsRepository {
       accounts,
       snapshots,
       annotations: this.listVideoAnnotations(),
+      aiAnalyses: this.listAiAnalyses(),
     };
   }
 
@@ -870,8 +872,11 @@ export class AnalyticsRepository {
       }
     }
 
+    const aiAnalyses = payload.aiAnalyses ?? [];
+
     this.db.exec('BEGIN IMMEDIATE;');
     try {
+      this.db.exec('DELETE FROM ai_analyses;');
       this.db.exec('DELETE FROM video_annotations;');
       this.db.exec('DELETE FROM videos;');
       this.db.exec('DELETE FROM snapshots;');
@@ -969,6 +974,26 @@ export class AnalyticsRepository {
           ann.note.trim().slice(0, 500),
           ann.isFavorite ? 1 : 0,
           ann.updatedAt,
+        );
+      }
+
+      const insertAiStmt = this.db.prepare(`
+        INSERT INTO ai_analyses (
+          cache_key, kind, model_used, fallback_used,
+          attempted_models_json, video_count, result_json, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const aiItem of aiAnalyses) {
+        insertAiStmt.run(
+          aiItem.cacheKey,
+          aiItem.kind,
+          aiItem.modelUsed,
+          aiItem.fallbackUsed ? 1 : 0,
+          JSON.stringify(aiItem.attemptedModels ?? []),
+          Math.round(aiItem.videoCount),
+          JSON.stringify(aiItem.result),
+          aiItem.createdAt,
         );
       }
 
@@ -1138,5 +1163,138 @@ export class AnalyticsRepository {
     }
 
     return analyzeAccountVideoSets(accountSets, annotationMap, undatedVideoCount);
+  }
+
+  public getAiAnalysis<T>(cacheKey: string): StoredAiAnalysis<T> | null {
+    const stmt = this.db.prepare(`
+      SELECT
+        cache_key,
+        kind,
+        model_used,
+        fallback_used,
+        attempted_models_json,
+        video_count,
+        result_json,
+        created_at
+      FROM ai_analyses
+      WHERE cache_key = ?
+    `);
+    const row = stmt.get(cacheKey) as
+      | {
+          cache_key: string;
+          kind: string;
+          model_used: string;
+          fallback_used: number;
+          attempted_models_json: string;
+          video_count: number;
+          result_json: string;
+          created_at: string;
+        }
+      | undefined;
+
+    if (!row) {
+      return null;
+    }
+
+    let attemptedModels: string[] = [];
+    try {
+      const parsed: unknown = JSON.parse(row.attempted_models_json);
+      if (Array.isArray(parsed)) {
+        attemptedModels = parsed.filter((m): m is string => typeof m === 'string');
+      }
+    } catch {
+      attemptedModels = [];
+    }
+
+    const result = JSON.parse(row.result_json) as T;
+    return {
+      cacheKey: row.cache_key,
+      kind: row.kind === 'video' ? 'video' : 'scope',
+      modelUsed: row.model_used,
+      fallbackUsed: Number(row.fallback_used) === 1,
+      attemptedModels,
+      videoCount: Number(row.video_count),
+      result,
+      createdAt: row.created_at,
+    };
+  }
+
+  public saveAiAnalysis<T>(record: StoredAiAnalysis<T>): StoredAiAnalysis<T> {
+    this.db
+      .prepare(`
+        INSERT INTO ai_analyses (
+          cache_key, kind, model_used, fallback_used,
+          attempted_models_json, video_count, result_json, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(cache_key) DO UPDATE SET
+          kind = excluded.kind,
+          model_used = excluded.model_used,
+          fallback_used = excluded.fallback_used,
+          attempted_models_json = excluded.attempted_models_json,
+          video_count = excluded.video_count,
+          result_json = excluded.result_json,
+          created_at = excluded.created_at
+      `)
+      .run(
+        record.cacheKey,
+        record.kind,
+        record.modelUsed,
+        record.fallbackUsed ? 1 : 0,
+        JSON.stringify(record.attemptedModels),
+        Math.round(record.videoCount),
+        JSON.stringify(record.result),
+        record.createdAt,
+      );
+
+    return record;
+  }
+
+  public listAiAnalyses(): StoredAiAnalysis<unknown>[] {
+    const stmt = this.db.prepare(`
+      SELECT
+        cache_key,
+        kind,
+        model_used,
+        fallback_used,
+        attempted_models_json,
+        video_count,
+        result_json,
+        created_at
+      FROM ai_analyses
+      ORDER BY created_at DESC
+    `);
+    const rows = stmt.all() as unknown as Array<{
+      cache_key: string;
+      kind: string;
+      model_used: string;
+      fallback_used: number;
+      attempted_models_json: string;
+      video_count: number;
+      result_json: string;
+      created_at: string;
+    }>;
+
+    return rows.map((row) => {
+      let attemptedModels: string[] = [];
+      try {
+        const parsed: unknown = JSON.parse(row.attempted_models_json);
+        if (Array.isArray(parsed)) {
+          attemptedModels = parsed.filter((m): m is string => typeof m === 'string');
+        }
+      } catch {
+        attemptedModels = [];
+      }
+      return {
+        cacheKey: row.cache_key,
+        kind: row.kind === 'video' ? 'video' : 'scope',
+        modelUsed: row.model_used,
+        fallbackUsed: Number(row.fallback_used) === 1,
+        attemptedModels,
+        videoCount: Number(row.video_count),
+        result: JSON.parse(row.result_json) as unknown,
+        createdAt: row.created_at,
+      };
+    });
   }
 }

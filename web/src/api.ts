@@ -10,13 +10,17 @@ import type {
   FallbackScanResponse,
   Folder,
   FolderColor,
+  GeminiModelId,
   ImportedScanResponse,
   ImportedVideoPayloadItem,
   MetaSettingsView,
   Platform,
+  ScopeAiSummaryResult,
   SnapshotRecord,
+  StoredAiAnalysis,
   StoredVideoRecord,
   UpsertVideoAnnotationInput,
+  VideoAiReviewResult,
   VideoAnnotationRecord,
   YtDlpToolStatus,
 } from './types';
@@ -242,6 +246,9 @@ export function saveMetaSettings(input: {
   clearToken?: boolean;
   instagramBusinessAccountId?: string;
   facebookPageId?: string;
+  geminiApiKey?: string;
+  clearGeminiApiKey?: boolean;
+  geminiModel?: GeminiModelId;
 }): Promise<MetaSettingsView> {
   return requestJson<MetaSettingsView>('/api/settings/meta', {
     method: 'POST',
@@ -298,4 +305,67 @@ export function saveVideoAnnotation(
     method: 'PUT',
     body: JSON.stringify(input),
   });
+}
+
+export interface ScopeAiStatusResponse {
+  hasGeminiApiKey: boolean;
+  configuredModel: GeminiModelId;
+  analysis: StoredAiAnalysis<ScopeAiSummaryResult> | null;
+}
+
+export interface VideoAiStatusResponse {
+  hasGeminiApiKey: boolean;
+  configuredModel: GeminiModelId;
+  analysis: StoredAiAnalysis<VideoAiReviewResult> | null;
+}
+
+export function fetchScopeAiSummary(
+  cacheKey: string,
+): Promise<ScopeAiStatusResponse> {
+  const query = new URLSearchParams({ cacheKey }).toString();
+  return requestJson<ScopeAiStatusResponse>(`/api/analyzer/ai/scope?${query}`);
+}
+
+export function generateScopeAiSummary(input: {
+  cacheKey: string;
+  scopeTitle: string;
+  from?: string;
+  to?: string;
+  folderId?: number | 'unassigned';
+  accountId?: number;
+  platform?: Platform;
+  forceRefresh?: boolean;
+}): Promise<{ analysis: StoredAiAnalysis<ScopeAiSummaryResult>; cached: boolean }> {
+  return requestJson<{ analysis: StoredAiAnalysis<ScopeAiSummaryResult>; cached: boolean }>(
+    '/api/analyzer/ai/scope',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function fetchVideoAiReview(
+  accountId: number,
+  videoKey: string,
+): Promise<VideoAiStatusResponse> {
+  const query = new URLSearchParams({
+    accountId: String(accountId),
+    videoKey,
+  }).toString();
+  return requestJson<VideoAiStatusResponse>(`/api/analyzer/ai/video?${query}`);
+}
+
+export function generateVideoAiReview(input: {
+  accountId: number;
+  videoKey: string;
+  forceRefresh?: boolean;
+}): Promise<{ analysis: StoredAiAnalysis<VideoAiReviewResult>; cached: boolean }> {
+  return requestJson<{ analysis: StoredAiAnalysis<VideoAiReviewResult>; cached: boolean }>(
+    '/api/analyzer/ai/video',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
 }

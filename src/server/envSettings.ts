@@ -1,10 +1,14 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
+import { GEMINI_MODELS, type GeminiModelId } from '../core/types.js';
+
 export interface MetaSettingsPublicView {
   hasYoutubeApiKey: boolean;
   hasToken: boolean;
   instagramBusinessAccountId: string;
   facebookPageId: string;
+  hasGeminiApiKey: boolean;
+  geminiModel: GeminiModelId;
 }
 
 export interface UpdateMetaSettingsInput {
@@ -14,6 +18,23 @@ export interface UpdateMetaSettingsInput {
   clearToken?: boolean;
   instagramBusinessAccountId?: string;
   facebookPageId?: string;
+  geminiApiKey?: string;
+  clearGeminiApiKey?: boolean;
+  geminiModel?: GeminiModelId;
+}
+
+export interface GeminiRuntimeConfig {
+  apiKey: string;
+  model: GeminiModelId;
+}
+
+export const DEFAULT_GEMINI_MODEL: GeminiModelId = 'gemini-4-hydrogen';
+
+export function isValidGeminiModel(value: unknown): value is GeminiModelId {
+  return (
+    typeof value === 'string' &&
+    (GEMINI_MODELS as readonly string[]).includes(value)
+  );
 }
 
 function sanitizeEnvValue(raw: string): string {
@@ -67,12 +88,52 @@ export function readMetaSettings(options?: {
   const fbId =
     fileMap.get('FACEBOOK_PAGE_ID') ??
     (useFallback ? (process.env.FACEBOOK_PAGE_ID ?? '') : '');
+  const geminiKey =
+    fileMap.get('GEMINI_API_KEY') ??
+    (useFallback ? (process.env.GEMINI_API_KEY ?? '') : '');
+  const rawGeminiModel =
+    fileMap.get('GEMINI_MODEL') ??
+    (useFallback ? (process.env.GEMINI_MODEL ?? '') : '');
+  const geminiModel: GeminiModelId = isValidGeminiModel(rawGeminiModel.trim())
+    ? (rawGeminiModel.trim() as GeminiModelId)
+    : DEFAULT_GEMINI_MODEL;
 
   return {
     hasYoutubeApiKey: ytKey.trim().length > 0,
     hasToken: token.trim().length > 0,
     instagramBusinessAccountId: igId.trim(),
     facebookPageId: fbId.trim(),
+    hasGeminiApiKey: geminiKey.trim().length > 0,
+    geminiModel,
+  };
+}
+
+export function readGeminiRuntimeConfig(options?: {
+  envFilePath?: string;
+  useProcessEnvFallback?: boolean;
+}): GeminiRuntimeConfig {
+  const envPath = options?.envFilePath ?? '.env';
+  const useFallback =
+    options?.useProcessEnvFallback ?? options?.envFilePath === undefined;
+
+  const fileMap = existsSync(envPath)
+    ? parseEnvFileMap(readFileSync(envPath, 'utf8'))
+    : new Map<string, string>();
+
+  const geminiKey = (
+    fileMap.get('GEMINI_API_KEY') ??
+    (useFallback ? (process.env.GEMINI_API_KEY ?? '') : '')
+  ).trim();
+  const rawGeminiModel = (
+    fileMap.get('GEMINI_MODEL') ??
+    (useFallback ? (process.env.GEMINI_MODEL ?? '') : '')
+  ).trim();
+
+  return {
+    apiKey: geminiKey,
+    model: isValidGeminiModel(rawGeminiModel)
+      ? rawGeminiModel
+      : DEFAULT_GEMINI_MODEL,
   };
 }
 
@@ -112,6 +173,19 @@ export function writeMetaSettings(
 
   if (input.facebookPageId !== undefined) {
     updates.set('FACEBOOK_PAGE_ID', sanitizeEnvValue(input.facebookPageId));
+  }
+
+  if (input.clearGeminiApiKey === true) {
+    updates.set('GEMINI_API_KEY', '');
+  } else if (
+    input.geminiApiKey !== undefined &&
+    input.geminiApiKey.trim().length > 0
+  ) {
+    updates.set('GEMINI_API_KEY', sanitizeEnvValue(input.geminiApiKey));
+  }
+
+  if (input.geminiModel !== undefined && isValidGeminiModel(input.geminiModel)) {
+    updates.set('GEMINI_MODEL', input.geminiModel);
   }
 
   const existingLines = existsSync(envPath)
