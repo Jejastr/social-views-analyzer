@@ -1,6 +1,9 @@
 import type {
   AccountOverview,
+  AnalyzedVideoItem,
+  CrossPostComparisonItem,
   Folder,
+  ScopeAiSummaryResult,
   StoredVideoRecord,
   ViralPlaybookResult,
 } from '../types.js';
@@ -247,4 +250,133 @@ export function buildViralBriefClipboardText(params: {
   }
 
   return lines.join('\n');
+}
+
+export function buildScopeAiClipboardText(params: {
+  scopeTitle: string;
+  analysis: ScopeAiSummaryResult;
+  nowIso?: string;
+}): string {
+  const { scopeTitle, analysis, nowIso } = params;
+  const dateStr = formatDateTime(nowIso ?? new Date().toISOString());
+  const lines: string[] = [
+    `AI-аналіз контенту — ${scopeTitle} (${dateStr})`,
+    '',
+    'Короткий висновок:',
+    analysis.verdict,
+  ];
+
+  if (analysis.actionPlan.length > 0) {
+    lines.push('', 'Що зробити цього тижня:');
+    analysis.actionPlan.forEach((step, idx) => {
+      lines.push(`${String(idx + 1)}. ${step}`);
+    });
+  }
+
+  if (analysis.whatWorks.length > 0) {
+    lines.push('', 'Що працює:');
+    analysis.whatWorks.forEach((item) => {
+      lines.push(`• ${item.pattern} — ${item.evidence}`);
+    });
+  }
+
+  if (analysis.whatFails.length > 0) {
+    lines.push('', 'Що не заходить:');
+    analysis.whatFails.forEach((item) => {
+      lines.push(`• ${item.issue} — ${item.evidence}`);
+    });
+  }
+
+  if (analysis.nextIdeas.length > 0) {
+    lines.push('', 'Ідеї для наступних відео:');
+    analysis.nextIdeas.forEach((idea, idx) => {
+      lines.push(`${String(idx + 1)}. ${idea.title} — ${idea.why}`);
+    });
+  }
+
+  return lines.join('\n');
+}
+
+export function buildAnalyzerVideosCsv(items: readonly AnalyzedVideoItem[]): string {
+  const header = [
+    'Сторінка',
+    'Платформа',
+    'Назва відео',
+    'Перегляди',
+    'Краще за норму (×)',
+    'Статус',
+    'Дата публікації',
+    'Обране',
+    'Теги',
+    'Нотатка',
+    'Посилання',
+  ];
+
+  const tierLabels: Record<AnalyzedVideoItem['tier'], string> = {
+    hit: 'Хіт',
+    underperform: 'Слабке',
+    normal: 'Звичайне',
+  };
+
+  const rows: (string | number | null)[][] = [header];
+  for (const item of items) {
+    const pubDate = item.publishedAt ? formatCalendarDateUk(item.publishedAt) : '';
+    const outlierText =
+      item.outlierScore <= 0
+        ? '0'
+        : item.outlierScore >= 10
+          ? item.outlierScore.toFixed(0)
+          : item.outlierScore.toFixed(1);
+    rows.push([
+      item.accountName,
+      PLATFORM_LABELS[item.platform],
+      item.title ?? 'Відео без назви',
+      item.views,
+      outlierText,
+      tierLabels[item.tier],
+      pubDate === '—' ? '' : pubDate,
+      item.isFavorite ? 'Так' : 'Ні',
+      item.tags.map((t) => `#${t}`).join(' '),
+      item.note,
+      item.url ?? '',
+    ]);
+  }
+
+  return encodeCsvRows(rows);
+}
+
+export function buildCrossPostsCsv(groups: readonly CrossPostComparisonItem[]): string {
+  const header = [
+    'Назва відео',
+    'Лідер',
+    'Макс. перегляди',
+    'Мін. перегляди',
+    'Розрив (×)',
+    'Порівняння по платформах',
+    'Посилання лідера',
+  ];
+
+  const rows: (string | number | null)[][] = [header];
+  for (const group of groups) {
+    const gapText =
+      group.gapMultiplier === null
+        ? ''
+        : group.gapMultiplier >= 10
+          ? group.gapMultiplier.toFixed(0)
+          : group.gapMultiplier.toFixed(1);
+    const platformsText = group.entries
+      .map((entry) => `${PLATFORM_LABELS[entry.platform]}: ${String(entry.views)}`)
+      .join(' | ');
+    rows.push([
+      group.title,
+      PLATFORM_LABELS[group.bestPlatform],
+      group.bestViews,
+      group.worstViews,
+      gapText,
+      platformsText,
+      group.entries[0]?.url ?? '',
+    ]);
+  }
+
+  return encodeCsvRows(rows);
 }

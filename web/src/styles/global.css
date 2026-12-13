@@ -1376,3 +1376,20 @@ body {
   content-visibility: auto;
   contain-intrinsic-size: auto none auto 64px;
 }
+
+/* v2.4 Responsive horizontal scroll for SegmentedControl sub-tabs on narrower viewports */
+.obsidian-subtabs-scroll {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-block-end: 2px;
+}
+
+.obsidian-subtabs-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.obsidian-subtabs-scroll > * {
+  flex-shrink: 0;
+}

@@ -1,4 +1,9 @@
-import { PLATFORMS, type Platform } from '../../core/types.js';
+import {
+  FOLDER_COLORS,
+  PLATFORMS,
+  type FolderColor,
+  type Platform,
+} from '../../core/types.js';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -6,6 +11,10 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function isValidPlatform(value: unknown): value is Platform {
   return typeof value === 'string' && (PLATFORMS as readonly string[]).includes(value);
+}
+
+export function isValidFolderColor(value: unknown): value is FolderColor {
+  return typeof value === 'string' && (FOLDER_COLORS as readonly string[]).includes(value);
 }
 
 export function parsePositiveId(raw: unknown): number | null {

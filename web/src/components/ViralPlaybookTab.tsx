@@ -6,13 +6,16 @@ import {
   Group,
   Loader,
   SegmentedControl,
+  Select,
   Stack,
   Text,
   Tooltip,
 } from '@mantine/core';
 import {
+  ArrowUpDown,
   Check,
   Copy,
+  Download,
   ExternalLink,
   Flame,
   KeyRound,
@@ -37,8 +40,12 @@ import type {
   ViralPlaybookResult,
 } from '../types';
 import { selectTopViralVideos } from '../utils/analyzerSelection';
-import { copyTextToClipboard } from '../utils/browserActions';
-import { buildViralBriefClipboardText } from '../utils/export';
+import { copyTextToClipboard, triggerCsvDownload } from '../utils/browserActions';
+import {
+  buildCrossPostsCsv,
+  buildViralBriefClipboardText,
+  sanitizeExportFilename,
+} from '../utils/export';
 import {
   formatDateTime,
   formatNumber,
@@ -121,6 +128,8 @@ export function ViralPlaybookTab({
     'recipe' | 'hooks' | 'subtitles' | 'hits' | 'crosspost'
   >('recipe');
   const [visibleCrossPostCount, setVisibleCrossPostCount] = useState(25);
+  const [crossPostLeaderFilter, setCrossPostLeaderFilter] = useState<'all' | Platform>('all');
+  const [crossPostSort, setCrossPostSort] = useState<'views' | 'gap'>('views');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const cancelRef = useRef(false);
 
@@ -134,32 +143,59 @@ export function ViralPlaybookTab({
     return map;
   }, [items]);
 
-  const crossPostLeader = useMemo(() => {
-    if (crossPosts.length === 0) {
-      return null;
-    }
+  const crossPostWinBreakdown = useMemo(() => {
     const wins = new Map<Platform, number>();
     for (const group of crossPosts) {
       wins.set(group.bestPlatform, (wins.get(group.bestPlatform) ?? 0) + 1);
     }
-    let leader: Platform = crossPosts[0]?.bestPlatform ?? 'tiktok';
-    let maxWins = 0;
-    for (const [platform, count] of wins.entries()) {
-      if (count > maxWins) {
-        maxWins = count;
-        leader = platform;
-      }
+    return Array.from(wins.entries())
+      .map(([platform, count]) => ({
+        platform,
+        label: PLATFORM_LABELS[platform],
+        count,
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [crossPosts]);
+
+  const crossPostLeader = useMemo(() => {
+    const top = crossPostWinBreakdown[0];
+    if (!top || crossPosts.length === 0) {
+      return null;
     }
     return {
-      platform: leader,
-      label: PLATFORM_LABELS[leader],
-      percent: Math.round((maxWins / crossPosts.length) * 100),
+      platform: top.platform,
+      label: top.label,
+      percent: Math.round((top.count / crossPosts.length) * 100),
     };
-  }, [crossPosts]);
+  }, [crossPostWinBreakdown, crossPosts.length]);
+
+  const filteredCrossPosts = useMemo(() => {
+    const filtered =
+      crossPostLeaderFilter === 'all'
+        ? crossPosts
+        : crossPosts.filter((group) => group.bestPlatform === crossPostLeaderFilter);
+
+    return [...filtered].sort((a, b) => {
+      if (crossPostSort === 'gap') {
+        return (
+          (b.gapMultiplier ?? -1) - (a.gapMultiplier ?? -1) ||
+          b.bestViews - a.bestViews
+        );
+      }
+      return (
+        b.bestViews - a.bestViews ||
+        (b.gapMultiplier ?? -1) - (a.gapMultiplier ?? -1)
+      );
+    });
+  }, [crossPosts, crossPostLeaderFilter, crossPostSort]);
+
+  useEffect(() => {
+    setCrossPostLeaderFilter('all');
+  }, [scopeCacheKey]);
 
   useEffect(() => {
     setVisibleCrossPostCount(25);
-  }, [scopeCacheKey, crossPosts.length]);
+  }, [scopeCacheKey, crossPosts.length, crossPostLeaderFilter, crossPostSort]);
 
   useEffect(() => {
     if (activeSubTab === 'crosspost' && crossPosts.length === 0) {
@@ -468,36 +504,38 @@ export function ViralPlaybookTab({
               </Alert>
             )}
 
-            <SegmentedControl
-              size="xs"
-              radius="md"
-              value={activeSubTab}
-              onChange={(val) => {
-                if (
-                  val === 'recipe' ||
-                  val === 'hooks' ||
-                  val === 'subtitles' ||
-                  val === 'hits' ||
-                  val === 'crosspost'
-                ) {
-                  setActiveSubTab(val);
-                }
-              }}
-              data={[
-                { value: 'recipe', label: 'Рецепт і чекліст' },
-                { value: 'hooks', label: 'Питання і заголовки' },
-                { value: 'subtitles', label: 'Субтитри і покращення' },
-                { value: 'hits', label: `Топ хіти (${String(topViral.length)})` },
-                ...(crossPosts.length > 0
-                  ? [
-                      {
-                        value: 'crosspost',
-                        label: `Порівняння соцмереж (${String(crossPosts.length)})`,
-                      },
-                    ]
-                  : []),
-              ]}
-            />
+            <div className="obsidian-subtabs-scroll">
+              <SegmentedControl
+                size="xs"
+                radius="md"
+                value={activeSubTab}
+                onChange={(val) => {
+                  if (
+                    val === 'recipe' ||
+                    val === 'hooks' ||
+                    val === 'subtitles' ||
+                    val === 'hits' ||
+                    val === 'crosspost'
+                  ) {
+                    setActiveSubTab(val);
+                  }
+                }}
+                data={[
+                  { value: 'recipe', label: 'Рецепт і чекліст' },
+                  { value: 'hooks', label: 'Питання і заголовки' },
+                  { value: 'subtitles', label: 'Субтитри і покращення' },
+                  { value: 'hits', label: `Топ хіти (${String(topViral.length)})` },
+                  ...(crossPosts.length > 0
+                    ? [
+                        {
+                          value: 'crosspost',
+                          label: `Порівняння соцмереж (${String(crossPosts.length)})`,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            </div>
 
             {activeSubTab !== 'hits' && activeSubTab !== 'crosspost' && !playbook ? (
               <div className="obsidian-ai-subbox">
@@ -728,7 +766,76 @@ export function ViralPlaybookTab({
                   </div>
                 )}
 
-                {crossPosts.slice(0, visibleCrossPostCount).map((group, idx) => {
+                <Group justify="space-between" align="center" gap="xs" wrap="wrap">
+                  <Group gap={6} wrap="wrap">
+                    {crossPostWinBreakdown.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          className={`obsidian-filter-chip ${
+                            crossPostLeaderFilter === 'all' ? 'is-active' : ''
+                          }`}
+                          aria-pressed={crossPostLeaderFilter === 'all'}
+                          onClick={() => setCrossPostLeaderFilter('all')}
+                        >
+                          Усі ({crossPosts.length})
+                        </button>
+                        {crossPostWinBreakdown.map((entry) => (
+                          <button
+                            key={entry.platform}
+                            type="button"
+                            className={`obsidian-filter-chip ${
+                              crossPostLeaderFilter === entry.platform ? 'is-active' : ''
+                            }`}
+                            aria-pressed={crossPostLeaderFilter === entry.platform}
+                            onClick={() => setCrossPostLeaderFilter(entry.platform)}
+                          >
+                            {entry.label} ({entry.count})
+                          </button>
+                        ))}
+                      </>
+                    )}
+                  </Group>
+
+                  <Group gap="xs" wrap="wrap">
+                    <Select
+                      size="xs"
+                      w={185}
+                      radius="md"
+                      aria-label="Сортування порівнянь"
+                      leftSection={<ArrowUpDown size={13} />}
+                      value={crossPostSort}
+                      onChange={(val) => {
+                        if (val === 'views' || val === 'gap') {
+                          setCrossPostSort(val);
+                        }
+                      }}
+                      data={[
+                        { value: 'views', label: 'Найбільше переглядів' },
+                        { value: 'gap', label: 'Найбільший розрив (×)' },
+                      ]}
+                    />
+                    <Tooltip label="Завантажити порівняння соцмереж у CSV для Excel">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="default"
+                        leftSection={<Download size={13} />}
+                        disabled={filteredCrossPosts.length === 0}
+                        onClick={() =>
+                          triggerCsvDownload(
+                            `${sanitizeExportFilename(scopeTitle)}-porivnyannya-sotsmerezh.csv`,
+                            buildCrossPostsCsv(filteredCrossPosts),
+                          )
+                        }
+                      >
+                        CSV
+                      </Button>
+                    </Tooltip>
+                  </Group>
+                </Group>
+
+                {filteredCrossPosts.slice(0, visibleCrossPostCount).map((group, idx) => {
                   const bestEntry = group.entries[0];
                   const bestItem = bestEntry
                     ? itemByKey.get(`${String(bestEntry.accountId)}:${bestEntry.videoKey}`)
@@ -824,7 +931,7 @@ export function ViralPlaybookTab({
                   );
                 })}
 
-                {crossPosts.length > visibleCrossPostCount && (
+                {filteredCrossPosts.length > visibleCrossPostCount && (
                   <Group justify="center" gap="xs">
                     <Button
                       type="button"
@@ -832,17 +939,18 @@ export function ViralPlaybookTab({
                       variant="default"
                       onClick={() => setVisibleCrossPostCount((n) => n + 25)}
                     >
-                      Показати ще {Math.min(25, crossPosts.length - visibleCrossPostCount)}{' '}
-                      (залишилось {crossPosts.length - visibleCrossPostCount})
+                      Показати ще{' '}
+                      {Math.min(25, filteredCrossPosts.length - visibleCrossPostCount)}{' '}
+                      (залишилось {filteredCrossPosts.length - visibleCrossPostCount})
                     </Button>
                     <Button
                       type="button"
                       size="xs"
                       variant="subtle"
                       color="gray"
-                      onClick={() => setVisibleCrossPostCount(crossPosts.length)}
+                      onClick={() => setVisibleCrossPostCount(filteredCrossPosts.length)}
                     >
-                      Показати всі ({crossPosts.length})
+                      Показати всі ({filteredCrossPosts.length})
                     </Button>
                   </Group>
                 )}
