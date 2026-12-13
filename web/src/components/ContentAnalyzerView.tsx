@@ -1,6 +1,7 @@
 import {
   ActionIcon,
   Alert,
+  Badge,
   Button,
   Group,
   Loader,
@@ -20,10 +21,14 @@ import {
   AlertCircle,
   ArrowUpDown,
   Calendar,
+  CheckCircle2,
   ExternalLink,
   Flame,
+  KeyRound,
   Plus,
+  RefreshCw,
   Search,
+  Settings,
   Sparkles,
   Star,
   Tag,
@@ -31,12 +36,23 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { fetchContentAnalyzer, saveVideoAnnotation } from '../api';
+import {
+  fetchContentAnalyzer,
+  fetchScopeAiSummary,
+  fetchVideoAiReview,
+  generateScopeAiSummary,
+  generateVideoAiReview,
+  saveVideoAnnotation,
+} from '../api';
 import type {
   AccountOverview,
   AnalyzedVideoItem,
   ContentAnalyzerResponse,
+  GeminiModelId,
   Platform,
+  ScopeAiSummaryResult,
+  StoredAiAnalysis,
+  VideoAiReviewResult,
 } from '../types';
 import {
   extractIsoCalendarDate,
@@ -47,6 +63,7 @@ import {
 } from '../utils/dateFilter';
 import {
   formatCompactNumber,
+  formatDateTime,
   formatNumber,
   PLATFORM_HEX,
   PLATFORM_LABELS,
@@ -83,7 +100,19 @@ export interface ContentAnalyzerViewProps {
   onChangeDatePreset: (preset: VideoDatePreset) => void;
   onChangeFromDate: (val: string) => void;
   onChangeToDate: (val: string) => void;
+  onOpenSettings: () => void;
   refreshTrigger: number;
+}
+
+const MODEL_SHORT_LABELS: Readonly<Record<GeminiModelId, string>> = {
+  'gemini-4-hydrogen': 'Gemini 4 Hydrogen',
+  'gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite',
+  'gemini-3.1-flash-lite': 'Gemini 3.1 Flash-Lite',
+  'gemini-4-neon': 'Gemini 4 Neon',
+};
+
+function formatModelLabel(modelId: string): string {
+  return (MODEL_SHORT_LABELS as Record<string, string>)[modelId] ?? modelId;
 }
 
 function formatOutlierMultiplier(score: number): string {
@@ -103,6 +132,7 @@ export function ContentAnalyzerView({
   onChangeDatePreset,
   onChangeFromDate,
   onChangeToDate,
+  onOpenSettings,
   refreshTrigger,
 }: ContentAnalyzerViewProps) {
   const [selectedAccountId, setSelectedAccountId] = useState<string>('all');
@@ -123,6 +153,21 @@ export function ContentAnalyzerView({
   const [draftFavorite, setDraftFavorite] = useState(false);
   const [isSavingAnnotation, setIsSavingAnnotation] = useState(false);
   const [annotationError, setAnnotationError] = useState<string | null>(null);
+
+  const [hasGeminiApiKey, setHasGeminiApiKey] = useState<boolean | null>(null);
+  const [configuredModel, setConfiguredModel] =
+    useState<GeminiModelId>('gemini-4-hydrogen');
+  const [scopeAiAnalysis, setScopeAiAnalysis] =
+    useState<StoredAiAnalysis<ScopeAiSummaryResult> | null>(null);
+  const [isLoadingScopeAi, setIsLoadingScopeAi] = useState(false);
+  const [scopeAiError, setScopeAiError] = useState<string | null>(null);
+
+  const [aiVideoItem, setAiVideoItem] = useState<AnalyzedVideoItem | null>(null);
+  const [videoAiAnalysis, setVideoAiAnalysis] =
+    useState<StoredAiAnalysis<VideoAiReviewResult> | null>(null);
+  const [isLoadingVideoAi, setIsLoadingVideoAi] = useState(false);
+  const [videoAiError, setVideoAiError] = useState<string | null>(null);
+  const [isApplyingAiTags, setIsApplyingAiTags] = useState(false);
 
   const requestSeqRef = useRef(0);
 
@@ -151,6 +196,157 @@ export function ContentAnalyzerView({
     () => resolveDateFilterRange(dateFilter),
     [dateFilter],
   );
+
+  const scopeCacheKey = useMemo(() => {
+    const folderPart =
+      activeFilter.kind === 'folder'
+        ? `f:${String(activeFilter.folderId)}`
+        : activeFilter.kind === 'unassigned'
+          ? 'f:unassigned'
+          : 'f:all';
+    const fromPart = resolvedPeriod.from ?? '*';
+    const toPart = resolvedPeriod.to ?? '*';
+    return `scope:${folderPart}:a:${selectedAccountId}:p:${selectedPlatform}:${fromPart}:${toPart}`;
+  }, [
+    activeFilter,
+    selectedAccountId,
+    selectedPlatform,
+    resolvedPeriod.from,
+    resolvedPeriod.to,
+  ]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setScopeAiError(null);
+    fetchScopeAiSummary(scopeCacheKey)
+      .then((res) => {
+        if (cancelled) {
+          return;
+        }
+        setHasGeminiApiKey(res.hasGeminiApiKey);
+        setConfiguredModel(res.configuredModel);
+        setScopeAiAnalysis(res.analysis);
+      })
+      .catch(() => {
+        // Keep current status on silent check error
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scopeCacheKey, refreshTrigger]);
+
+  const handleGenerateScopeAi = async (forceRefresh = false): Promise<void> => {
+    setScopeAiError(null);
+    setIsLoadingScopeAi(true);
+
+    const folderParam: number | 'unassigned' | undefined =
+      activeFilter.kind === 'folder'
+        ? activeFilter.folderId
+        : activeFilter.kind === 'unassigned'
+          ? 'unassigned'
+          : undefined;
+    const accountIdParam =
+      selectedAccountId !== 'all' ? Number(selectedAccountId) : undefined;
+    const platformParam =
+      selectedPlatform !== 'all' ? (selectedPlatform as Platform) : undefined;
+
+    try {
+      const res = await generateScopeAiSummary({
+        cacheKey: scopeCacheKey,
+        scopeTitle: resolvedPeriod.periodLabelUk
+          ? `${sectionTitle} (${resolvedPeriod.periodLabelUk})`
+          : sectionTitle,
+        ...(resolvedPeriod.from ? { from: resolvedPeriod.from } : {}),
+        ...(resolvedPeriod.to ? { to: resolvedPeriod.to } : {}),
+        ...(folderParam !== undefined ? { folderId: folderParam } : {}),
+        ...(accountIdParam !== undefined ? { accountId: accountIdParam } : {}),
+        ...(platformParam !== undefined ? { platform: platformParam } : {}),
+        forceRefresh,
+      });
+      setScopeAiAnalysis(res.analysis);
+    } catch (error) {
+      setScopeAiError(
+        error instanceof Error
+          ? error.message
+          : 'Не вдалося виконати AI-підсумок через Gemini.',
+      );
+    } finally {
+      setIsLoadingScopeAi(false);
+    }
+  };
+
+  const openVideoAiModal = async (item: AnalyzedVideoItem): Promise<void> => {
+    setAiVideoItem(item);
+    setVideoAiAnalysis(null);
+    setVideoAiError(null);
+    setIsLoadingVideoAi(true);
+    try {
+      const res = await fetchVideoAiReview(item.accountId, item.videoKey);
+      setHasGeminiApiKey(res.hasGeminiApiKey);
+      setConfiguredModel(res.configuredModel);
+      setVideoAiAnalysis(res.analysis);
+    } catch (error) {
+      setVideoAiError(
+        error instanceof Error
+          ? error.message
+          : 'Не вдалося перевірити AI-розбір для цього відео.',
+      );
+    } finally {
+      setIsLoadingVideoAi(false);
+    }
+  };
+
+  const handleGenerateVideoAi = async (forceRefresh = false): Promise<void> => {
+    if (!aiVideoItem) {
+      return;
+    }
+    setVideoAiError(null);
+    setIsLoadingVideoAi(true);
+    try {
+      const res = await generateVideoAiReview({
+        accountId: aiVideoItem.accountId,
+        videoKey: aiVideoItem.videoKey,
+        forceRefresh,
+      });
+      setVideoAiAnalysis(res.analysis);
+    } catch (error) {
+      setVideoAiError(
+        error instanceof Error
+          ? error.message
+          : 'Не вдалося розібрати це відео через Gemini.',
+      );
+    } finally {
+      setIsLoadingVideoAi(false);
+    }
+  };
+
+  const handleApplySuggestedTags = async (): Promise<void> => {
+    if (!aiVideoItem || !videoAiAnalysis) {
+      return;
+    }
+    const mergedTags = [...aiVideoItem.tags];
+    for (const suggested of videoAiAnalysis.result.suggestedTags) {
+      const exists = mergedTags.some(
+        (t) => t.toLocaleLowerCase('uk-UA') === suggested.toLocaleLowerCase('uk-UA'),
+      );
+      if (!exists) {
+        mergedTags.push(suggested);
+      }
+    }
+    setIsApplyingAiTags(true);
+    try {
+      await saveVideoAnnotation({
+        accountId: aiVideoItem.accountId,
+        videoKey: aiVideoItem.videoKey,
+        tags: mergedTags,
+        note: aiVideoItem.note || videoAiAnalysis.result.baitTrigger.slice(0, 220),
+        isFavorite: aiVideoItem.isFavorite,
+      });
+      await loadReport();
+    } finally {
+      setIsApplyingAiTags(false);
+    }
+  };
 
   const loadReport = useCallback(async () => {
     const seq = ++requestSeqRef.current;
@@ -569,36 +765,251 @@ export function ContentAnalyzerView({
             </div>
           </div>
 
-          {/* 2 Insight cards: Tag Stats + Title Length */}
-          <div className="obsidian-analyzer-insights-grid">
+          {/* Auto Insights (Zero-API factual takeaways) */}
+          {report.autoInsights.length > 0 && (
             <div className="obsidian-bento-card" style={{ gap: 10, padding: '16px 18px' }}>
-              <Group justify="space-between" align="center">
-                <Group gap={6}>
-                  <Tag size={14} color="#fbbf24" aria-hidden="true" />
-                  <Text size="sm" fw={600}>
-                    Ефективність ваших тегів
-                  </Text>
-                </Group>
-                {selectedTagFilter && (
-                  <Button
-                    type="button"
-                    size="compact-xs"
-                    variant="subtle"
-                    color="gray"
-                    leftSection={<X size={12} />}
-                    onClick={() => setSelectedTagFilter(null)}
-                  >
-                    Скинути тег
-                  </Button>
-                )}
+              <Group gap={6}>
+                <CheckCircle2 size={15} color="#34d399" aria-hidden="true" />
+                <Text size="sm" fw={600}>
+                  Швидкі авто-висновки по ваших відео
+                </Text>
               </Group>
 
-              {report.tagStats.length === 0 ? (
-                <Text size="xs" c="dimmed" lh={1.5}>
-                  Натисніть <b>«Теги / Нотатка»</b> біля будь-яких відео нижче (наприклад:
-                  байт, конфлікт, нарізка), щоб побачити, які формати реально залітають краще.
-                </Text>
-              ) : (
+              <div className="obsidian-auto-insights-grid">
+                {report.autoInsights.map((insight) => (
+                  <div
+                    key={insight.id}
+                    className={`obsidian-auto-insight ${
+                      insight.kind === 'positive' ? 'is-positive' : ''
+                    }`}
+                  >
+                    <Text size="xs" fw={700}>
+                      {insight.title}
+                    </Text>
+                    <Text size="xs" c="dimmed" lh={1.45}>
+                      {insight.detail}
+                    </Text>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 1-Click Gemini AI Summary Card */}
+          <div className="obsidian-ai-card">
+            {hasGeminiApiKey === false ? (
+              <Group justify="space-between" align="center" gap="md" wrap="wrap">
+                <Stack gap={4} style={{ flex: 1, minWidth: 260 }}>
+                  <Group gap={6}>
+                    <Sparkles size={16} color="#fbbf24" aria-hidden="true" />
+                    <Text size="sm" fw={700}>
+                      Підключіть Gemini API для розумного AI-аналізу
+                    </Text>
+                  </Group>
+                  <Text size="xs" c="dimmed" lh={1.5}>
+                    Щоб одним кліком отримувати висновки, чому одні ролики залітають на
+                    тисячі, а інші просідають, плюс ідеї нових відео та відеорозбір за
+                    посиланням — вставте безкоштовний ключ{' '}
+                    <a
+                      href="https://aistudio.google.com/apikey"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: '#fbbf24' }}
+                    >
+                      Google AI Studio
+                    </a>
+                    .
+                  </Text>
+                </Stack>
+
+                <Button
+                  type="button"
+                  size="xs"
+                  leftSection={<KeyRound size={14} />}
+                  onClick={onOpenSettings}
+                >
+                  Підключити Gemini API
+                </Button>
+              </Group>
+            ) : (
+              <>
+                <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+                  <div>
+                    <Group gap={8} wrap="wrap" align="center">
+                      <Sparkles size={16} color="#fbbf24" aria-hidden="true" />
+                      <Text size="sm" fw={700}>
+                        AI-підсумок від Gemini
+                      </Text>
+                      <Badge size="xs" variant="light" color="gray">
+                        {formatModelLabel(
+                          scopeAiAnalysis?.modelUsed ?? configuredModel,
+                        )}
+                      </Badge>
+                      {scopeAiAnalysis?.fallbackUsed && (
+                        <span className="obsidian-ai-fallback-pill">
+                          Резервна модель (основна була недоступна)
+                        </span>
+                      )}
+                    </Group>
+                    <Text size="xs" c="dimmed" mt={2}>
+                      {scopeAiAnalysis
+                        ? `Оновлено ${formatDateTime(scopeAiAnalysis.createdAt)} · проаналізовано зріз із ${formatNumber(scopeAiAnalysis.videoCount)} відео`
+                        : 'Gemini проаналізує ваші найсильніші зальоти та провали й підготує 5 ідей і план дій.'}
+                    </Text>
+                  </div>
+
+                  <Group gap="xs" wrap="nowrap">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant={scopeAiAnalysis ? 'default' : 'filled'}
+                      leftSection={
+                        scopeAiAnalysis ? (
+                          <RefreshCw size={13} />
+                        ) : (
+                          <Sparkles size={13} />
+                        )
+                      }
+                      loading={isLoadingScopeAi}
+                      onClick={() => void handleGenerateScopeAi(Boolean(scopeAiAnalysis))}
+                    >
+                      {scopeAiAnalysis
+                        ? 'Оновити AI-підсумок'
+                        : 'Зробити AI-підсумок'}
+                    </Button>
+                    <Tooltip label="Обрати модель або змінити ключ Gemini API">
+                      <ActionIcon
+                        type="button"
+                        variant="subtle"
+                        color="gray"
+                        size="md"
+                        aria-label="Налаштування Gemini API"
+                        onClick={onOpenSettings}
+                      >
+                        <Settings size={15} />
+                      </ActionIcon>
+                    </Tooltip>
+                  </Group>
+                </Group>
+
+                {scopeAiError && (
+                  <Alert color="orange" variant="light" radius="md" p="xs">
+                    <Text size="xs">{scopeAiError}</Text>
+                  </Alert>
+                )}
+
+                {scopeAiAnalysis && (
+                  <Stack gap="sm">
+                    <div className="obsidian-ai-subbox">
+                      <Text size="xs" fw={700} c="dimmed">
+                        Головний висновок
+                      </Text>
+                      <Text size="sm" lh={1.55}>
+                        {scopeAiAnalysis.result.verdict}
+                      </Text>
+                    </div>
+
+                    <div className="obsidian-ai-two-col">
+                      <div className="obsidian-ai-subbox">
+                        <Text size="xs" fw={700} style={{ color: 'var(--obsidian-positive)' }}>
+                          Що реально залітає
+                        </Text>
+                        <Stack gap={6}>
+                          {scopeAiAnalysis.result.whatWorks.map((item, idx) => (
+                            <div key={idx}>
+                              <Text size="xs" fw={600}>
+                                {item.pattern}
+                              </Text>
+                              <Text size="xs" c="dimmed">
+                                {item.evidence}
+                              </Text>
+                            </div>
+                          ))}
+                        </Stack>
+                      </div>
+
+                      <div className="obsidian-ai-subbox">
+                        <Text size="xs" fw={700} style={{ color: '#f87171' }}>
+                          Що зливає перегляди
+                        </Text>
+                        <Stack gap={6}>
+                          {scopeAiAnalysis.result.whatFails.map((item, idx) => (
+                            <div key={idx}>
+                              <Text size="xs" fw={600}>
+                                {item.issue}
+                              </Text>
+                              <Text size="xs" c="dimmed">
+                                {item.evidence}
+                              </Text>
+                            </div>
+                          ))}
+                        </Stack>
+                      </div>
+                    </div>
+
+                    <div className="obsidian-ai-two-col">
+                      <div className="obsidian-ai-subbox">
+                        <Text size="xs" fw={700} style={{ color: '#fbbf24' }}>
+                          5 ідей / заголовків для наступних відео
+                        </Text>
+                        <Stack gap={6}>
+                          {scopeAiAnalysis.result.nextIdeas.map((idea, idx) => (
+                            <div key={idx}>
+                              <Text size="xs" fw={600}>
+                                {idx + 1}. {idea.title}
+                              </Text>
+                              <Text size="xs" c="dimmed">
+                                {idea.why}
+                              </Text>
+                            </div>
+                          ))}
+                        </Stack>
+                      </div>
+
+                      <div className="obsidian-ai-subbox">
+                        <Text size="xs" fw={700}>
+                          План дій на цей тиждень
+                        </Text>
+                        <Stack gap={6}>
+                          {scopeAiAnalysis.result.actionPlan.map((step, idx) => (
+                            <Text key={idx} size="xs" lh={1.45}>
+                              <b>{idx + 1}.</b> {step}
+                            </Text>
+                          ))}
+                        </Stack>
+                      </div>
+                    </div>
+                  </Stack>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Tag Insights (only when user actually tagged videos) & Title Length */}
+          {report.tagStats.length > 0 ? (
+            <div className="obsidian-analyzer-insights-grid">
+              <div className="obsidian-bento-card" style={{ gap: 10, padding: '16px 18px' }}>
+                <Group justify="space-between" align="center">
+                  <Group gap={6}>
+                    <Tag size={14} color="#fbbf24" aria-hidden="true" />
+                    <Text size="sm" fw={600}>
+                      Ефективність ваших тегів
+                    </Text>
+                  </Group>
+                  {selectedTagFilter && (
+                    <Button
+                      type="button"
+                      size="compact-xs"
+                      variant="subtle"
+                      color="gray"
+                      leftSection={<X size={12} />}
+                      onClick={() => setSelectedTagFilter(null)}
+                    >
+                      Скинути тег
+                    </Button>
+                  )}
+                </Group>
+
                 <Stack gap={6}>
                   {report.tagStats.map((stat) => {
                     const isTagActive =
@@ -648,18 +1059,53 @@ export function ContentAnalyzerView({
                     );
                   })}
                 </Stack>
-              )}
+              </div>
+
+              <div className="obsidian-bento-card" style={{ gap: 10, padding: '16px 18px' }}>
+                <Group gap={6}>
+                  <Flame size={14} color="#fbbf24" aria-hidden="true" />
+                  <Text size="sm" fw={600}>
+                    Довжина підписів (авто-статистика)
+                  </Text>
+                </Group>
+
+                <Stack gap={6}>
+                  {report.titleLengthStats.map((row) => (
+                    <div key={row.bucket} className="obsidian-insight-row is-static">
+                      <Group gap={8} wrap="nowrap">
+                        <Text size="xs" fw={500}>
+                          {row.labelUk}
+                        </Text>
+                        <Text size="xs" c="dimmed" className="tabular-nums">
+                          ({row.videoCount})
+                        </Text>
+                      </Group>
+                      {row.videoCount > 0 ? (
+                        <Group gap={12} wrap="nowrap" className="tabular-nums">
+                          <Text size="xs" c="dimmed">
+                            мед. {formatCompactNumber(row.medianViews)}
+                          </Text>
+                          <Text size="xs" fw={700}>
+                            {formatOutlierMultiplier(row.averageOutlierScore)}
+                          </Text>
+                          <Text size="xs" c="dimmed">
+                            {row.hitRatePercent}% зал.
+                          </Text>
+                        </Group>
+                      ) : (
+                        <Text size="xs" c="dimmed">
+                          —
+                        </Text>
+                      )}
+                    </div>
+                  ))}
+                </Stack>
+              </div>
             </div>
-
-            <div className="obsidian-bento-card" style={{ gap: 10, padding: '16px 18px' }}>
-              <Group gap={6}>
-                <Flame size={14} color="#fbbf24" aria-hidden="true" />
-                <Text size="sm" fw={600}>
-                  Довжина підписів (авто-статистика)
-                </Text>
-              </Group>
-
-              <Stack gap={6}>
+          ) : (
+            <details className="yt-info-details">
+              <summary>Детальна статистика за довжиною підписів</summary>
+              <Stack gap={6} mt={6}>
                 {report.titleLengthStats.map((row) => (
                   <div key={row.bucket} className="obsidian-insight-row is-static">
                     <Group gap={8} wrap="nowrap">
@@ -690,8 +1136,8 @@ export function ContentAnalyzerView({
                   </div>
                 ))}
               </Stack>
-            </div>
-          </div>
+            </details>
+          )}
 
           {/* Videos Table Controls */}
           <Group justify="space-between" align="center" gap="xs" wrap="wrap">
@@ -911,6 +1357,17 @@ export function ContentAnalyzerView({
                             <Button
                               type="button"
                               size="compact-xs"
+                              variant="light"
+                              color="yellow"
+                              leftSection={<Sparkles size={12} />}
+                              onClick={() => void openVideoAiModal(item)}
+                            >
+                              AI-розбір
+                            </Button>
+
+                            <Button
+                              type="button"
+                              size="compact-xs"
                               variant="default"
                               leftSection={<Tag size={12} />}
                               onClick={() => openTagEditor(item)}
@@ -928,6 +1385,188 @@ export function ContentAnalyzerView({
           </Paper>
         </>
       )}
+
+      {/* Video AI Multimodal Review Modal */}
+      <Modal
+        opened={aiVideoItem !== null}
+        onClose={() => setAiVideoItem(null)}
+        centered
+        size="lg"
+        title={
+          <Group gap={8}>
+            <Sparkles size={16} color="#fbbf24" />
+            <Text fw={700} size="sm" lineClamp={1}>
+              AI-розбір ролика: {aiVideoItem?.title ?? 'Без назви'}
+            </Text>
+          </Group>
+        }
+      >
+        {aiVideoItem && (
+          <Stack gap="md">
+            <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+              <Text size="xs" c="dimmed" className="tabular-nums">
+                {aiVideoItem.accountName} · {PLATFORM_LABELS[aiVideoItem.platform]} ·{' '}
+                {formatNumber(aiVideoItem.views)} перегл. (
+                {formatOutlierMultiplier(aiVideoItem.outlierScore)})
+              </Text>
+              {videoAiAnalysis && (
+                <Group gap={6}>
+                  <Badge size="xs" variant="light" color="gray">
+                    {formatModelLabel(videoAiAnalysis.modelUsed)}
+                  </Badge>
+                  {videoAiAnalysis.fallbackUsed && (
+                    <span className="obsidian-ai-fallback-pill">Резервна модель</span>
+                  )}
+                </Group>
+              )}
+            </Group>
+
+            {isLoadingVideoAi ? (
+              <Stack align="center" py="lg" gap="xs">
+                <Loader size="sm" color="yellow" />
+                <Text size="xs" c="dimmed" ta="center">
+                  Gemini дивиться й слухає відео (це може зайняти 10–25 секунд)...
+                </Text>
+              </Stack>
+            ) : hasGeminiApiKey === false ? (
+              <Alert color="orange" variant="light" radius="md">
+                <Stack gap="xs">
+                  <Text size="xs">
+                    Для відеорозбору спершу вставте безкоштовний ключ Gemini API у
+                    Налаштуваннях.
+                  </Text>
+                  <Button
+                    type="button"
+                    size="xs"
+                    w="fit-content"
+                    leftSection={<KeyRound size={14} />}
+                    onClick={() => {
+                      setAiVideoItem(null);
+                      onOpenSettings();
+                    }}
+                  >
+                    Відкрити Налаштування
+                  </Button>
+                </Stack>
+              </Alert>
+            ) : (
+              <>
+                {videoAiError && (
+                  <Alert color="orange" variant="light" radius="md" p="xs">
+                    <Text size="xs">{videoAiError}</Text>
+                  </Alert>
+                )}
+
+                {videoAiAnalysis ? (
+                  <Stack gap="sm">
+                    <div className="obsidian-ai-subbox">
+                      <Text size="xs" fw={700} style={{ color: '#fbbf24' }}>
+                        Перші 0–3 секунди (Хук)
+                      </Text>
+                      <Text size="xs" lh={1.5}>
+                        {videoAiAnalysis.result.hookFirst3Sec}
+                      </Text>
+                    </div>
+
+                    <div className="obsidian-ai-two-col">
+                      <div className="obsidian-ai-subbox">
+                        <Text size="xs" fw={700}>
+                          Байт / тригер
+                        </Text>
+                        <Text size="xs" lh={1.5}>
+                          {videoAiAnalysis.result.baitTrigger}
+                        </Text>
+                      </div>
+                      <div className="obsidian-ai-subbox">
+                        <Text size="xs" fw={700}>
+                          Що тримає утримання
+                        </Text>
+                        <Text size="xs" lh={1.5}>
+                          {videoAiAnalysis.result.retentionNotes}
+                        </Text>
+                      </div>
+                    </div>
+
+                    <div className="obsidian-ai-two-col">
+                      <div className="obsidian-ai-subbox">
+                        <Text size="xs" fw={700} style={{ color: '#f87171' }}>
+                          Слабке місце / що покращити
+                        </Text>
+                        <Text size="xs" lh={1.5}>
+                          {videoAiAnalysis.result.weakSpot}
+                        </Text>
+                      </div>
+                      <div className="obsidian-ai-subbox">
+                        <Text size="xs" fw={700} style={{ color: 'var(--obsidian-positive)' }}>
+                          Як повторити цей формат
+                        </Text>
+                        <Text size="xs" lh={1.5}>
+                          {videoAiAnalysis.result.howToRepeat}
+                        </Text>
+                      </div>
+                    </div>
+
+                    {videoAiAnalysis.result.suggestedTags.length > 0 && (
+                      <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                        <Group gap={6} wrap="wrap">
+                          <Text size="xs" c="dimmed">
+                            Рекомендовані теги:
+                          </Text>
+                          {videoAiAnalysis.result.suggestedTags.map((tag) => (
+                            <span key={tag} className="obsidian-tag-pill">
+                              #{tag}
+                            </span>
+                          ))}
+                        </Group>
+                        <Button
+                          type="button"
+                          size="compact-xs"
+                          variant="light"
+                          loading={isApplyingAiTags}
+                          onClick={() => void handleApplySuggestedTags()}
+                        >
+                          Зберегти теги до ролика
+                        </Button>
+                      </Group>
+                    )}
+
+                    <Group justify="space-between" align="center">
+                      <Text size="xs" c="dimmed">
+                        Згенеровано {formatDateTime(videoAiAnalysis.createdAt)}
+                      </Text>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="default"
+                        leftSection={<RefreshCw size={13} />}
+                        onClick={() => void handleGenerateVideoAi(true)}
+                      >
+                        Переробити розбір
+                      </Button>
+                    </Group>
+                  </Stack>
+                ) : (
+                  <Stack gap="sm" align="flex-start">
+                    <Text size="xs" c="dimmed" lh={1.5}>
+                      {aiVideoItem.platform === 'youtube'
+                        ? 'Gemini перегляне цей YouTube Short безпосередньо за посиланням (картинка + мова/звук) і розкладе, чому ролик зайшов чи просів.'
+                        : 'Програма тимчасово завантажить цей ролик у низькій вазі, передасть у Gemini для аналізу картинки й звуку та одразу видалить тимчасовий файл.'}
+                    </Text>
+                    <Button
+                      type="button"
+                      size="xs"
+                      leftSection={<Sparkles size={14} />}
+                      onClick={() => void handleGenerateVideoAi(false)}
+                    >
+                      Розібрати відео (картинка + звук)
+                    </Button>
+                  </Stack>
+                )}
+              </>
+            )}
+          </Stack>
+        )}
+      </Modal>
 
       {/* Quick Tag & Note Modal */}
       <Modal

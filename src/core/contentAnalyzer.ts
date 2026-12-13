@@ -1,13 +1,17 @@
-import type {
-  Account,
-  AnalyzedVideoItem,
-  ContentAnalyzerResponse,
-  ContentAnalyzerSummary,
-  StoredVideoRecord,
-  TagPerformanceStat,
-  TitleLengthBucketStat,
-  VideoAnnotationRecord,
-  VideoPerformanceTier,
+import { extractIsoCalendarDate } from './dateUtils.js';
+import {
+  PLATFORMS,
+  type Account,
+  type AnalyzedVideoItem,
+  type AutoInsightItem,
+  type ContentAnalyzerResponse,
+  type ContentAnalyzerSummary,
+  type Platform,
+  type StoredVideoRecord,
+  type TagPerformanceStat,
+  type TitleLengthBucketStat,
+  type VideoAnnotationRecord,
+  type VideoPerformanceTier,
 } from './types.js';
 
 function normalizeUrlForKey(rawUrl: string): string {
@@ -327,6 +331,7 @@ export function analyzeAccountVideoSets(
   const availableTags = Array.from(availableTagMap.values()).sort((a, b) =>
     a.localeCompare(b, 'uk-UA'),
   );
+  const autoInsights = computeAutoInsights(items, titleLengthStats);
 
   return {
     items,
@@ -334,6 +339,180 @@ export function analyzeAccountVideoSets(
     tagStats,
     titleLengthStats,
     availableTags,
+    autoInsights,
     undatedVideoCount,
   };
+}
+
+const PLATFORM_NAMES_UK: Readonly<Record<Platform, string>> = {
+  youtube: 'YouTube Shorts',
+  tiktok: 'TikTok',
+  instagram: 'Instagram Reels',
+  facebook: 'Facebook Reels',
+};
+
+const WEEKDAY_NAMES_UK: readonly string[] = [
+  'Неділя',
+  'Понеділок',
+  'Вівторок',
+  'Середа',
+  'Четвер',
+  'П’ятниця',
+  'Субота',
+];
+
+function computeHitStats(items: readonly AnalyzedVideoItem[]): {
+  count: number;
+  hitPercent: number;
+  avgScore: number;
+  medianViews: number;
+} {
+  const count = items.length;
+  if (count === 0) {
+    return { count: 0, hitPercent: 0, avgScore: 0, medianViews: 0 };
+  }
+  const hits = items.filter((i) => i.tier === 'hit').length;
+  const sumScore = items.reduce((s, i) => s + i.outlierScore, 0);
+  return {
+    count,
+    hitPercent: Math.round((hits / count) * 100),
+    avgScore: Number((sumScore / count).toFixed(1)),
+    medianViews: computeMedian(items.map((i) => i.views)),
+  };
+}
+
+export function computeAutoInsights(
+  items: readonly AnalyzedVideoItem[],
+  titleLengthStats: readonly TitleLengthBucketStat[],
+): AutoInsightItem[] {
+  if (items.length < 4) {
+    return [];
+  }
+
+  const insights: AutoInsightItem[] = [];
+
+  // 1. Short vs Long titles
+  const shortStat = titleLengthStats.find((s) => s.bucket === 'short');
+  const longStat = titleLengthStats.find((s) => s.bucket === 'long');
+  if (shortStat && longStat && shortStat.videoCount >= 3 && longStat.videoCount >= 3) {
+    if (
+      shortStat.hitRatePercent >= longStat.hitRatePercent + 3 ||
+      shortStat.averageOutlierScore >= longStat.averageOutlierScore + 0.5
+    ) {
+      insights.push({
+        id: 'title-length',
+        kind: 'positive',
+        title: 'Короткі підписи (1–3 слова) дають більше зальотів',
+        detail: `У вас ${String(shortStat.hitRatePercent)}% зальотів (${String(shortStat.averageOutlierScore)}×) на коротких назвах проти ${String(longStat.hitRatePercent)}% (${String(longStat.averageOutlierScore)}×) на довгих (8+ слів).`,
+      });
+    } else if (
+      longStat.hitRatePercent >= shortStat.hitRatePercent + 3 ||
+      longStat.averageOutlierScore >= shortStat.averageOutlierScore + 0.5
+    ) {
+      insights.push({
+        id: 'title-length',
+        kind: 'positive',
+        title: 'Довші підписи з контекстом працюють краще',
+        detail: `Назви з 8+ слів дають ${String(longStat.hitRatePercent)}% зальотів (${String(longStat.averageOutlierScore)}×) проти ${String(shortStat.hitRatePercent)}% на коротких (1–3 слова).`,
+      });
+    }
+  }
+
+  // 2. Questions & Ellipsis hooks (?, …, ...)
+  const hookItems = items.filter(
+    (it) => it.title !== null && /(\?|…|\.\.\.)/.test(it.title),
+  );
+  const plainItems = items.filter(
+    (it) => it.title !== null && !/(\?|…|\.\.\.)/.test(it.title),
+  );
+  if (hookItems.length >= 3 && plainItems.length >= 3) {
+    const hookStat = computeHitStats(hookItems);
+    const plainStat = computeHitStats(plainItems);
+    if (
+      hookStat.hitPercent >= plainStat.hitPercent + 3 ||
+      hookStat.avgScore >= plainStat.avgScore + 0.5
+    ) {
+      insights.push({
+        id: 'hook-punctuation',
+        kind: 'positive',
+        title: 'Питання (?) та інтрига (…) підсилюють перегляди',
+        detail: `Відео з інтригою чи питанням у підписі залітають у ${String(hookStat.hitPercent)}% випадків (${String(hookStat.avgScore)}× у середньому) проти ${String(plainStat.hitPercent)}% (${String(plainStat.avgScore)}×) у звичайних назв.`,
+      });
+    } else if (plainStat.hitPercent >= hookStat.hitPercent + 5) {
+      insights.push({
+        id: 'hook-punctuation',
+        kind: 'info',
+        title: 'Прямі назви без знаків питання заходять стабільніше',
+        detail: `Звичайні підписи дають ${String(plainStat.hitPercent)}% зальотів проти ${String(hookStat.hitPercent)}% у заголовків із «?» чи «…».`,
+      });
+    }
+  }
+
+  // 3. Cross-platform hit rate comparison
+  const platformGroups = PLATFORMS.map((p) => ({
+    platform: p,
+    stat: computeHitStats(items.filter((i) => i.platform === p)),
+  })).filter((g) => g.stat.count >= 3);
+
+  if (platformGroups.length >= 2) {
+    platformGroups.sort((a, b) => {
+      if (b.stat.hitPercent !== a.stat.hitPercent) {
+        return b.stat.hitPercent - a.stat.hitPercent;
+      }
+      return b.stat.medianViews - a.stat.medianViews;
+    });
+    const best = platformGroups[0];
+    const second = platformGroups[1];
+    if (best && second && best.stat.hitPercent >= second.stat.hitPercent + 4) {
+      insights.push({
+        id: 'platform-edge',
+        kind: 'info',
+        title: `${PLATFORM_NAMES_UK[best.platform]} зараз дає вищий % зальотів`,
+        detail: `${PLATFORM_NAMES_UK[best.platform]}: ${String(best.stat.hitPercent)}% зальотів (медіана ${String(best.stat.medianViews)}) проти ${String(second.stat.hitPercent)}% на ${PLATFORM_NAMES_UK[second.platform]}.`,
+      });
+    }
+  }
+
+  // 4. Best weekday by median views
+  const byWeekday = new Map<number, number[]>();
+  for (const it of items) {
+    const iso = extractIsoCalendarDate(it.publishedAt);
+    if (!iso) {
+      continue;
+    }
+    const [yStr, mStr, dStr] = iso.split('-');
+    const dt = new Date(Date.UTC(Number(yStr), Number(mStr) - 1, Number(dStr)));
+    const wd = dt.getUTCDay();
+    const list = byWeekday.get(wd) ?? [];
+    list.push(it.views);
+    byWeekday.set(wd, list);
+  }
+
+  const weekdayStats = Array.from(byWeekday.entries())
+    .filter(([, viewsList]) => viewsList.length >= 3)
+    .map(([day, viewsList]) => ({
+      day,
+      count: viewsList.length,
+      median: computeMedian(viewsList),
+    }))
+    .sort((a, b) => b.median - a.median);
+
+  const bestDay = weekdayStats[0];
+  const worstDay = weekdayStats[weekdayStats.length - 1];
+  if (
+    weekdayStats.length >= 2 &&
+    bestDay &&
+    worstDay &&
+    bestDay.median > worstDay.median * 1.25
+  ) {
+    const dayName = WEEKDAY_NAMES_UK[bestDay.day] ?? '';
+    insights.push({
+      id: 'best-weekday',
+      kind: 'info',
+      title: `${dayName} — найсильніший день публікацій`,
+      detail: `Медіана у цей день — ${String(bestDay.median)} перегл. (${String(bestDay.count)} відео), тоді як у найслабший день — ${String(worstDay.median)}.`,
+    });
+  }
+
+  return insights.slice(0, 4);
 }

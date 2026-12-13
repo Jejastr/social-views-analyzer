@@ -405,6 +405,8 @@ describe('Fastify REST API Server (src/server/app.ts)', () => {
       hasToken: false,
       instagramBusinessAccountId: '',
       facebookPageId: '',
+      hasGeminiApiKey: false,
+      geminiModel: 'gemini-4-hydrogen',
     });
 
     const metaSave = await app.inject({
@@ -424,6 +426,8 @@ describe('Fastify REST API Server (src/server/app.ts)', () => {
       hasToken: true,
       instagramBusinessAccountId: '17841400001',
       facebookPageId: '9988776655',
+      hasGeminiApiKey: false,
+      geminiModel: 'gemini-4-hydrogen',
     });
     expect(JSON.stringify(savedJson)).not.toContain('EAAB_secret_token_123');
     expect(JSON.stringify(savedJson)).not.toContain('AIzaSy_secret_yt_key');

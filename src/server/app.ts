@@ -14,6 +14,11 @@ import {
   installYtDlpBinary,
   type YtDlpStatus,
 } from '../adapters/ytDlpInstaller.js';
+import {
+  analyzeScopeWithGemini,
+  analyzeVideoWithGemini,
+  GeminiAnalyzerError,
+} from '../ai/geminiAnalyzer.js';
 import { isIsoCalendarDate } from '../core/dateUtils.js';
 import {
   FOLDER_COLORS,
@@ -25,20 +30,34 @@ import {
   type Folder,
   type FolderColor,
   type Platform,
+  type ScopeAiSummaryResult,
   type SnapshotSource,
+  type StoredAiAnalysis,
   type StoredVideoRecord,
   type UpdateAccountInput,
   type UpdateFolderInput,
+  type VideoAiReviewResult,
   type VideoAnnotationRecord,
   type VideoEntry,
 } from '../core/types.js';
 import { AnalyticsRepository } from '../db/repository.js';
-import { readMetaSettings, writeMetaSettings } from './envSettings.js';
+import {
+  isValidGeminiModel,
+  readGeminiRuntimeConfig,
+  readMetaSettings,
+  writeMetaSettings,
+} from './envSettings.js';
+
+export interface GeminiAnalyzerService {
+  analyzeScope: typeof analyzeScopeWithGemini;
+  analyzeVideo: typeof analyzeVideoWithGemini;
+}
 
 export interface BuildServerOptions {
   repository?: AnalyticsRepository;
   registry?: AdapterRegistry;
   scannerService?: AccountScannerService;
+  geminiAnalyzer?: GeminiAnalyzerService;
   checkYtDlpFn?: () => Promise<YtDlpStatus>;
   installYtDlpFn?: () => Promise<YtDlpStatus>;
   envFilePath?: string;
@@ -236,6 +255,38 @@ function parseBackupPayload(raw: unknown): BackupPayload | null {
     }
   }
 
+  const aiAnalyses: StoredAiAnalysis<unknown>[] = [];
+  if (raw.aiAnalyses !== undefined) {
+    if (!Array.isArray(raw.aiAnalyses)) {
+      return null;
+    }
+    for (const item of raw.aiAnalyses) {
+      if (
+        !isRecord(item) ||
+        typeof item.cacheKey !== 'string' ||
+        (item.kind !== 'scope' && item.kind !== 'video') ||
+        typeof item.modelUsed !== 'string' ||
+        typeof item.fallbackUsed !== 'boolean' ||
+        typeof item.createdAt !== 'string' ||
+        !isRecord(item.result)
+      ) {
+        return null;
+      }
+      aiAnalyses.push({
+        cacheKey: item.cacheKey,
+        kind: item.kind,
+        modelUsed: item.modelUsed,
+        fallbackUsed: item.fallbackUsed,
+        attemptedModels: Array.isArray(item.attemptedModels)
+          ? item.attemptedModels.filter((m): m is string => typeof m === 'string')
+          : [],
+        videoCount: typeof item.videoCount === 'number' ? item.videoCount : 0,
+        result: item.result,
+        createdAt: item.createdAt,
+      });
+    }
+  }
+
   return {
     format: 'social-views-analyzer-backup',
     version: 1,
@@ -244,6 +295,7 @@ function parseBackupPayload(raw: unknown): BackupPayload | null {
     accounts,
     snapshots,
     ...(raw.annotations !== undefined ? { annotations } : {}),
+    ...(raw.aiAnalyses !== undefined ? { aiAnalyses } : {}),
   };
 }
 
@@ -376,6 +428,10 @@ export async function buildServer(
   const registry = options.registry ?? createDefaultAdapterRegistry();
   const scanner =
     options.scannerService ?? new AccountScannerService(repository, registry);
+  const geminiAnalyzer: GeminiAnalyzerService = options.geminiAnalyzer ?? {
+    analyzeScope: analyzeScopeWithGemini,
+    analyzeVideo: analyzeVideoWithGemini,
+  };
 
   if (ownsRepository) {
     app.addHook('onClose', async () => {
@@ -425,17 +481,22 @@ export async function buildServer(
     const rawClear = request.body.clearToken;
     const rawIgId = request.body.instagramBusinessAccountId;
     const rawFbId = request.body.facebookPageId;
+    const rawGeminiKey = request.body.geminiApiKey;
+    const rawClearGemini = request.body.clearGeminiApiKey;
+    const rawGeminiModel = request.body.geminiModel;
 
     if (
       (rawYtKey !== undefined && typeof rawYtKey !== 'string') ||
       (rawToken !== undefined && typeof rawToken !== 'string') ||
       (rawIgId !== undefined && typeof rawIgId !== 'string') ||
-      (rawFbId !== undefined && typeof rawFbId !== 'string')
+      (rawFbId !== undefined && typeof rawFbId !== 'string') ||
+      (rawGeminiKey !== undefined && typeof rawGeminiKey !== 'string') ||
+      (rawGeminiModel !== undefined && !isValidGeminiModel(rawGeminiModel))
     ) {
       return reply.code(400).send({
         error: {
           code: 'VALIDATION_ERROR',
-          userMessageUk: 'Перевірте текстові поля налаштувань.',
+          userMessageUk: 'Перевірте поля налаштувань або обрану модель Gemini.',
         },
       });
     }
@@ -449,6 +510,9 @@ export async function buildServer(
           ...(rawClear === true ? { clearToken: true } : {}),
           ...(rawIgId !== undefined ? { instagramBusinessAccountId: rawIgId } : {}),
           ...(rawFbId !== undefined ? { facebookPageId: rawFbId } : {}),
+          ...(rawGeminiKey !== undefined ? { geminiApiKey: rawGeminiKey } : {}),
+          ...(rawClearGemini === true ? { clearGeminiApiKey: true } : {}),
+          ...(rawGeminiModel !== undefined ? { geminiModel: rawGeminiModel } : {}),
         },
         options.envFilePath !== undefined
           ? { envFilePath: options.envFilePath }
@@ -1281,6 +1345,269 @@ export async function buildServer(
       isFavorite: rawFav,
     });
     return reply.code(200).send(saved);
+  });
+
+  app.get<{ Querystring: { cacheKey?: string } }>(
+    '/api/analyzer/ai/scope',
+    async (request) => {
+      const runtime = readGeminiRuntimeConfig(
+        options.envFilePath !== undefined
+          ? { envFilePath: options.envFilePath }
+          : undefined,
+      );
+      const cacheKey = request.query.cacheKey?.trim();
+      const analysis =
+        cacheKey && cacheKey.length > 0
+          ? repository.getAiAnalysis<ScopeAiSummaryResult>(cacheKey)
+          : null;
+      return {
+        hasGeminiApiKey: runtime.apiKey.length > 0,
+        configuredModel: runtime.model,
+        analysis,
+      };
+    },
+  );
+
+  app.post('/api/analyzer/ai/scope', async (request, reply) => {
+    if (!isRecord(request.body) || typeof request.body.cacheKey !== 'string') {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Некоректні параметри AI-підсумку.',
+        },
+      });
+    }
+
+    const cacheKey = request.body.cacheKey.trim();
+    if (cacheKey.length === 0) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Не вказано ключ зрізу для аналізу.',
+        },
+      });
+    }
+
+    const forceRefresh = request.body.forceRefresh === true;
+    if (!forceRefresh) {
+      const cached = repository.getAiAnalysis<ScopeAiSummaryResult>(cacheKey);
+      if (cached !== null) {
+        return reply.code(200).send({ analysis: cached, cached: true });
+      }
+    }
+
+    const runtime = readGeminiRuntimeConfig(
+      options.envFilePath !== undefined
+        ? { envFilePath: options.envFilePath }
+        : undefined,
+    );
+    if (runtime.apiKey.length === 0) {
+      return reply.code(400).send({
+        error: {
+          code: 'GEMINI_KEY_MISSING',
+          userMessageUk:
+            'Спочатку вставте безкоштовний ключ Gemini API у Налаштуваннях, щоб запускати AI-розбір.',
+        },
+      });
+    }
+
+    const from =
+      typeof request.body.from === 'string' && request.body.from.trim().length > 0
+        ? request.body.from.trim()
+        : undefined;
+    const to =
+      typeof request.body.to === 'string' && request.body.to.trim().length > 0
+        ? request.body.to.trim()
+        : undefined;
+    const folderId =
+      request.body.folderId === 'unassigned'
+        ? 'unassigned'
+        : parsePositiveId(request.body.folderId) ?? undefined;
+    const accountId = parsePositiveId(request.body.accountId) ?? undefined;
+    const platform = isValidPlatform(request.body.platform)
+      ? request.body.platform
+      : undefined;
+    const scopeTitle =
+      typeof request.body.scopeTitle === 'string' &&
+      request.body.scopeTitle.trim().length > 0
+        ? request.body.scopeTitle.trim()
+        : 'Усі сторінки';
+
+    const report = repository.getContentAnalyzerReport({
+      ...(from !== undefined ? { from } : {}),
+      ...(to !== undefined ? { to } : {}),
+      ...(folderId !== undefined ? { folderId } : {}),
+      ...(accountId !== undefined ? { accountId } : {}),
+      ...(platform !== undefined ? { platform } : {}),
+    });
+
+    if (report.summary.totalVideos === 0) {
+      return reply.code(400).send({
+        error: {
+          code: 'EMPTY_SCOPE',
+          userMessageUk: 'У цьому зрізі ще немає відео для AI-аналізу.',
+        },
+      });
+    }
+
+    try {
+      const exec = await geminiAnalyzer.analyzeScope({
+        apiKey: runtime.apiKey,
+        preferredModel: runtime.model,
+        scopeTitle,
+        report,
+      });
+      const stored: StoredAiAnalysis<ScopeAiSummaryResult> = {
+        cacheKey,
+        kind: 'scope',
+        modelUsed: exec.modelUsed,
+        fallbackUsed: exec.fallbackUsed,
+        attemptedModels: exec.attemptedModels,
+        videoCount: report.summary.totalVideos,
+        result: exec.result,
+        createdAt: new Date().toISOString(),
+      };
+      repository.saveAiAnalysis(stored);
+      return reply.code(200).send({ analysis: stored, cached: false });
+    } catch (error) {
+      if (error instanceof GeminiAnalyzerError) {
+        return reply.code(error.statusCode).send({
+          error: {
+            code: error.code,
+            userMessageUk: error.message,
+          },
+        });
+      }
+      return reply.code(502).send({
+        error: {
+          code: 'GEMINI_REQUEST_FAILED',
+          userMessageUk:
+            error instanceof Error
+              ? error.message
+              : 'Не вдалося виконати AI-підсумок через Gemini.',
+        },
+      });
+    }
+  });
+
+  app.get<{ Querystring: { accountId?: string; videoKey?: string } }>(
+    '/api/analyzer/ai/video',
+    async (request) => {
+      const runtime = readGeminiRuntimeConfig(
+        options.envFilePath !== undefined
+          ? { envFilePath: options.envFilePath }
+          : undefined,
+      );
+      const accountId = parsePositiveId(request.query.accountId);
+      const videoKey = request.query.videoKey?.trim();
+      const analysis =
+        accountId !== null && videoKey && videoKey.length > 0
+          ? repository.getAiAnalysis<VideoAiReviewResult>(
+              `video:${String(accountId)}:${videoKey}`,
+            )
+          : null;
+      return {
+        hasGeminiApiKey: runtime.apiKey.length > 0,
+        configuredModel: runtime.model,
+        analysis,
+      };
+    },
+  );
+
+  app.post('/api/analyzer/ai/video', async (request, reply) => {
+    if (!isRecord(request.body)) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Некоректні дані для розбору відео.',
+        },
+      });
+    }
+
+    const accountId = parsePositiveId(request.body.accountId);
+    const videoKey =
+      typeof request.body.videoKey === 'string' ? request.body.videoKey.trim() : '';
+    if (accountId === null || videoKey.length === 0) {
+      return reply.code(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          userMessageUk: 'Вкажіть коректний канал і відео для розбору.',
+        },
+      });
+    }
+
+    const cacheKey = `video:${String(accountId)}:${videoKey}`;
+    const forceRefresh = request.body.forceRefresh === true;
+    if (!forceRefresh) {
+      const cached = repository.getAiAnalysis<VideoAiReviewResult>(cacheKey);
+      if (cached !== null) {
+        return reply.code(200).send({ analysis: cached, cached: true });
+      }
+    }
+
+    const runtime = readGeminiRuntimeConfig(
+      options.envFilePath !== undefined
+        ? { envFilePath: options.envFilePath }
+        : undefined,
+    );
+    if (runtime.apiKey.length === 0) {
+      return reply.code(400).send({
+        error: {
+          code: 'GEMINI_KEY_MISSING',
+          userMessageUk:
+            'Спочатку додайте безкоштовний ключ Gemini API у Налаштуваннях.',
+        },
+      });
+    }
+
+    const report = repository.getContentAnalyzerReport({ accountId });
+    const targetItem = report.items.find((it) => it.videoKey === videoKey);
+    if (!targetItem) {
+      return reply.code(404).send({
+        error: {
+          code: 'NOT_FOUND',
+          userMessageUk: 'Це відео не знайдено в останньому зрізі каналу.',
+        },
+      });
+    }
+
+    try {
+      const exec = await geminiAnalyzer.analyzeVideo({
+        apiKey: runtime.apiKey,
+        preferredModel: runtime.model,
+        item: targetItem,
+      });
+      const stored: StoredAiAnalysis<VideoAiReviewResult> = {
+        cacheKey,
+        kind: 'video',
+        modelUsed: exec.modelUsed,
+        fallbackUsed: exec.fallbackUsed,
+        attemptedModels: exec.attemptedModels,
+        videoCount: 1,
+        result: exec.result,
+        createdAt: new Date().toISOString(),
+      };
+      repository.saveAiAnalysis(stored);
+      return reply.code(200).send({ analysis: stored, cached: false });
+    } catch (error) {
+      if (error instanceof GeminiAnalyzerError) {
+        return reply.code(error.statusCode).send({
+          error: {
+            code: error.code,
+            userMessageUk: error.message,
+          },
+        });
+      }
+      return reply.code(502).send({
+        error: {
+          code: 'GEMINI_REQUEST_FAILED',
+          userMessageUk:
+            error instanceof Error
+              ? error.message
+              : 'Не вдалося розібрати відео через Gemini.',
+        },
+      });
+    }
   });
 
   const staticDir = options.staticDir ?? resolve(process.cwd(), 'web', 'dist');

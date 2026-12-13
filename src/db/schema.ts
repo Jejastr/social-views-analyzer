@@ -106,5 +106,16 @@ export function initializeSchema(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_video_annotations_account
       ON video_annotations(account_id);
+
+    CREATE TABLE IF NOT EXISTS ai_analyses (
+      cache_key TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK (kind IN ('scope', 'video')),
+      model_used TEXT NOT NULL,
+      fallback_used INTEGER NOT NULL DEFAULT 0,
+      attempted_models_json TEXT NOT NULL DEFAULT '[]',
+      video_count INTEGER NOT NULL DEFAULT 0,
+      result_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
 }

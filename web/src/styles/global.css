@@ -1197,3 +1197,77 @@ body {
   color: #f87171;
   border-color: rgba(239, 68, 68, 0.24);
 }
+
+/* v1.9 Auto-Insights & Gemini AI Cards */
+.obsidian-auto-insights-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 52em) {
+  .obsidian-auto-insights-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.obsidian-auto-insight {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--obsidian-border);
+  background-color: var(--obsidian-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.obsidian-auto-insight.is-positive {
+  border-color: rgba(52, 211, 153, 0.26);
+  background-color: rgba(52, 211, 153, 0.06);
+}
+
+.obsidian-ai-card {
+  background-color: var(--obsidian-card);
+  border: 1px solid rgba(251, 191, 36, 0.26);
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: var(--obsidian-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.obsidian-ai-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 54em) {
+  .obsidian-ai-two-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.obsidian-ai-subbox {
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--obsidian-border);
+  background-color: var(--obsidian-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.obsidian-ai-fallback-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background-color: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.25);
+}
