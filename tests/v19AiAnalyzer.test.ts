@@ -24,7 +24,12 @@ import {
   readMetaSettings,
   writeMetaSettings,
 } from '../src/server/envSettings.js';
-import { buildViralBriefClipboardText } from '../web/src/utils/export.js';
+import {
+  buildAnalyzerVideosCsv,
+  buildCrossPostsCsv,
+  buildScopeAiClipboardText,
+  buildViralBriefClipboardText,
+} from '../web/src/utils/export.js';
 
 describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
   it('computes factual autoInsights from platforms and weekdays without caption-based heuristics', () => {
@@ -440,5 +445,139 @@ describe('v1.9 Auto-Insights, Gemini Model Fallback & AI Cache', () => {
       repo.close();
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+
+  it('formats 1-click Scope AI summary clipboard text with all non-empty sections', () => {
+    const text = buildScopeAiClipboardText({
+      scopeTitle: 'Усі сторінки (30 днів)',
+      nowIso: '2026-12-13T18:00:00.000Z',
+      analysis: {
+        verdict: 'Глядачі найкраще додивляються короткі суперечки.',
+        actionPlan: ['Зняти 3 нові історії', 'Прискорити вступ'],
+        whatWorks: [
+          {
+            pattern: 'Гостре питання на 1-й секунді',
+            evidence: 'Відео з цим форматом набрали в 4× більше.',
+          },
+        ],
+        whatFails: [
+          {
+            issue: 'Повільний вступ без інтриги',
+            evidence: 'Середні перегляди впали до 300.',
+          },
+        ],
+        nextIdeas: [
+          {
+            title: 'Скільки коштує реальний ремонт?',
+            why: 'Провокує коментарі.',
+          },
+        ],
+      },
+    });
+
+    expect(text).toContain('AI-аналіз контенту — Усі сторінки (30 днів)');
+    expect(text).toContain('Короткий висновок:\nГлядачі найкраще додивляються короткі суперечки.');
+    expect(text).toContain('Що зробити цього тижня:\n1. Зняти 3 нові історії\n2. Прискорити вступ');
+    expect(text).toContain('Що працює:\n• Гостре питання на 1-й секунді — Відео з цим форматом набрали в 4× більше.');
+    expect(text).toContain('Що не заходить:\n• Повільний вступ без інтриги — Середні перегляди впали до 300.');
+    expect(text).toContain('Ідеї для наступних відео:\n1. Скільки коштує реальний ремонт? — Провокує коментарі.');
+  });
+
+  it('exports filtered analyzer videos and cross-posts to UTF-8 BOM CSV with proper quoting', () => {
+    const videosCsv = buildAnalyzerVideosCsv([
+      {
+        accountId: 1,
+        accountName: 'Мій TikTok',
+        platform: 'tiktok',
+        folderId: null,
+        projectName: null,
+        videoKey: 'ext:v1',
+        title: 'Секрет, про який "мовчать"',
+        titleWordCount: 4,
+        url: 'https://www.tiktok.com/@me/video/1',
+        views: 42500,
+        publishedAt: '2026-12-10T10:00:00.000Z',
+        isPinned: false,
+        channelMedianViews: 1000,
+        outlierScore: 42.5,
+        tier: 'hit',
+        tags: ['байт', 'інтрига'],
+        note: 'Гарний хук',
+        isFavorite: true,
+        hasAiReview: true,
+      },
+      {
+        accountId: 2,
+        accountName: 'Мій YT',
+        platform: 'youtube',
+        folderId: null,
+        projectName: null,
+        videoKey: 'ext:v2',
+        title: 'Звичайний ролик',
+        titleWordCount: 2,
+        url: null,
+        views: 120,
+        publishedAt: null,
+        isPinned: false,
+        channelMedianViews: 1000,
+        outlierScore: 0.12,
+        tier: 'underperform',
+        tags: [],
+        note: '',
+        isFavorite: false,
+        hasAiReview: false,
+      },
+    ]);
+
+    expect(videosCsv.startsWith('\uFEFF')).toBe(true);
+    expect(videosCsv).toContain(
+      'Сторінка,Платформа,Назва відео,Перегляди,Краще за норму (×),Статус,Дата публікації,Обране,Теги,Нотатка,Посилання',
+    );
+    expect(videosCsv).toContain(
+      'Мій TikTok,TikTok,"Секрет, про який ""мовчать""",42500,43,Хіт,10.12.2026,Так,#байт #інтрига,Гарний хук,https://www.tiktok.com/@me/video/1',
+    );
+    expect(videosCsv).toContain(
+      'Мій YT,YouTube Shorts,Звичайний ролик,120,0.1,Слабке,,Ні,,,',
+    );
+
+    const crossPostsCsv = buildCrossPostsCsv([
+      {
+        title: 'Секрет, про який мовчать',
+        bestPlatform: 'tiktok',
+        bestViews: 42500,
+        worstViews: 120,
+        gapMultiplier: 354.2,
+        entries: [
+          {
+            accountId: 1,
+            accountName: 'Мій TikTok',
+            platform: 'tiktok',
+            videoKey: 'ext:v1',
+            url: 'https://www.tiktok.com/@me/video/1',
+            views: 42500,
+            outlierScore: 42.5,
+            hasAiReview: true,
+          },
+          {
+            accountId: 2,
+            accountName: 'Мій YT',
+            platform: 'youtube',
+            videoKey: 'ext:v2',
+            url: 'https://www.youtube.com/shorts/v2',
+            views: 120,
+            outlierScore: 0.1,
+            hasAiReview: false,
+          },
+        ],
+      },
+    ]);
+
+    expect(crossPostsCsv.startsWith('\uFEFF')).toBe(true);
+    expect(crossPostsCsv).toContain(
+      'Назва відео,Лідер,Макс. перегляди,Мін. перегляди,Розрив (×),Порівняння по платформах,Посилання лідера',
+    );
+    expect(crossPostsCsv).toContain(
+      '"Секрет, про який мовчать",TikTok,42500,120,354,TikTok: 42500 | YouTube Shorts: 120,https://www.tiktok.com/@me/video/1',
+    );
   });
 });

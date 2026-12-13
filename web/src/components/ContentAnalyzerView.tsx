@@ -23,6 +23,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   ExternalLink,
   Flame,
   KeyRound,
@@ -57,7 +58,12 @@ import type {
   VideoAiReviewResult,
 } from '../types';
 import { selectVideosForScopeReview } from '../utils/analyzerSelection';
-import { copyTextToClipboard } from '../utils/browserActions';
+import { copyTextToClipboard, triggerCsvDownload } from '../utils/browserActions';
+import {
+  buildAnalyzerVideosCsv,
+  buildScopeAiClipboardText,
+  sanitizeExportFilename,
+} from '../utils/export';
 import {
   extractIsoCalendarDate,
   formatCalendarDateUk,
@@ -202,6 +208,7 @@ export function ContentAnalyzerView({
     'verdict' | 'works' | 'fails' | 'ideas'
   >('verdict');
   const [copiedIdeaIdx, setCopiedIdeaIdx] = useState<number | null>(null);
+  const [copiedScopeSummary, setCopiedScopeSummary] = useState(false);
 
   const requestSeqRef = useRef(0);
 
@@ -211,6 +218,26 @@ export function ContentAnalyzerView({
       setCopiedIdeaIdx(idx);
       setTimeout(() => {
         setCopiedIdeaIdx((prev) => (prev === idx ? null : prev));
+      }, 1800);
+    }
+  };
+
+  const handleCopyScopeSummary = async (): Promise<void> => {
+    if (!scopeAiAnalysis) {
+      return;
+    }
+    const text = buildScopeAiClipboardText({
+      scopeTitle: resolvedPeriod.periodLabelUk
+        ? `${sectionTitle} (${resolvedPeriod.periodLabelUk})`
+        : sectionTitle,
+      analysis: scopeAiAnalysis.result,
+      nowIso: scopeAiAnalysis.createdAt,
+    });
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedScopeSummary(true);
+      setTimeout(() => {
+        setCopiedScopeSummary(false);
       }, 1800);
     }
   };
@@ -1012,7 +1039,26 @@ export function ContentAnalyzerView({
                           </Text>
                         </div>
 
-                        <Group gap="xs" wrap="nowrap">
+                        <Group gap="xs" wrap="wrap">
+                          {scopeAiAnalysis && (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="default"
+                              leftSection={
+                                copiedScopeSummary ? (
+                                  <Check size={13} />
+                                ) : (
+                                  <Copy size={13} />
+                                )
+                              }
+                              onClick={() => void handleCopyScopeSummary()}
+                            >
+                              {copiedScopeSummary
+                                ? 'Скопійовано'
+                                : 'Скопіювати висновки'}
+                            </Button>
+                          )}
                           <Button
                             type="button"
                             size="xs"
@@ -1119,30 +1165,32 @@ export function ContentAnalyzerView({
 
                       {scopeAiAnalysis && (
                         <Stack gap="sm">
-                          <SegmentedControl
-                            size="xs"
-                            radius="md"
-                            value={activeAiSection}
-                            onChange={(val) => {
-                              if (
-                                val === 'verdict' ||
-                                val === 'works' ||
-                                val === 'fails' ||
-                                val === 'ideas'
-                              ) {
-                                setActiveAiSection(val);
-                              }
-                            }}
-                            data={[
-                              { value: 'verdict', label: 'Головне' },
-                              { value: 'works', label: 'Що працює' },
-                              { value: 'fails', label: 'Що не заходить' },
-                              {
-                                value: 'ideas',
-                                label: `Ідеї (${String(scopeAiAnalysis.result.nextIdeas.length)})`,
-                              },
-                            ]}
-                          />
+                          <div className="obsidian-subtabs-scroll">
+                            <SegmentedControl
+                              size="xs"
+                              radius="md"
+                              value={activeAiSection}
+                              onChange={(val) => {
+                                if (
+                                  val === 'verdict' ||
+                                  val === 'works' ||
+                                  val === 'fails' ||
+                                  val === 'ideas'
+                                ) {
+                                  setActiveAiSection(val);
+                                }
+                              }}
+                              data={[
+                                { value: 'verdict', label: 'Головне' },
+                                { value: 'works', label: 'Що працює' },
+                                { value: 'fails', label: 'Що не заходить' },
+                                {
+                                  value: 'ideas',
+                                  label: `Ідеї (${String(scopeAiAnalysis.result.nextIdeas.length)})`,
+                                },
+                              ]}
+                            />
+                          </div>
 
                           {activeAiSection === 'verdict' && (
                             <Stack gap="sm">
@@ -1445,6 +1493,23 @@ export function ContentAnalyzerView({
                   { value: 'date', label: 'Найновіші' },
                 ]}
               />
+              <Tooltip label="Завантажити поточну таблицю відео у CSV для Excel">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="default"
+                  leftSection={<Download size={13} />}
+                  disabled={filteredItems.length === 0}
+                  onClick={() =>
+                    triggerCsvDownload(
+                      `${sanitizeExportFilename(sectionTitle)}-video.csv`,
+                      buildAnalyzerVideosCsv(filteredItems),
+                    )
+                  }
+                >
+                  CSV
+                </Button>
+              </Tooltip>
             </Group>
           </Group>
 
