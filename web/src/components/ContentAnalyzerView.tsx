@@ -12,6 +12,7 @@ import {
   Select,
   Stack,
   Table,
+  Tabs,
   Text,
   Textarea,
   TextInput,
@@ -21,10 +22,12 @@ import {
   AlertCircle,
   ArrowUpDown,
   Calendar,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
-  Flame,
   KeyRound,
+  ListVideo,
   Plus,
   RefreshCw,
   Search,
@@ -54,6 +57,7 @@ import type {
   StoredAiAnalysis,
   VideoAiReviewResult,
 } from '../types';
+import { copyTextToClipboard } from '../utils/browserActions';
 import {
   extractIsoCalendarDate,
   formatCalendarDateUk,
@@ -169,7 +173,23 @@ export function ContentAnalyzerView({
   const [videoAiError, setVideoAiError] = useState<string | null>(null);
   const [isApplyingAiTags, setIsApplyingAiTags] = useState(false);
 
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'ai' | 'videos'>('ai');
+  const [activeAiSection, setActiveAiSection] = useState<
+    'verdict' | 'works' | 'fails' | 'ideas'
+  >('verdict');
+  const [copiedIdeaIdx, setCopiedIdeaIdx] = useState<number | null>(null);
+
   const requestSeqRef = useRef(0);
+
+  const handleCopyIdea = async (idx: number, text: string): Promise<void> => {
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedIdeaIdx(idx);
+      setTimeout(() => {
+        setCopiedIdeaIdx((prev) => (prev === idx ? null : prev));
+      }, 1800);
+    }
+  };
 
   // Reset account/platform selection if folder changes and account is no longer in scope
   useEffect(() => {
@@ -695,451 +715,438 @@ export function ContentAnalyzerView({
         </div>
       ) : (
         <>
-          {/* 4 KPI cards */}
-          <div className="obsidian-analyzer-kpi-grid">
-            <div className="obsidian-bento-card" style={{ gap: 6, padding: '14px 16px' }}>
-              <Text size="xs" c="dimmed" fw={500}>
-                Зальоти (≥ 2.5× від медіани)
+          {/* Calm 3-Metric Strip */}
+          <div className="obsidian-analyzer-strip" aria-label="Ключові цифри зрізу">
+            <div className="obsidian-analyzer-strip-item">
+              <Text size="xs" c="dimmed">
+                Зальоти (≥ 2.5×):
               </Text>
-              <Group gap="xs" align="baseline">
-                <Text fw={700} fz={24} className="tabular-nums" style={{ color: 'var(--obsidian-positive)' }}>
-                  {formatNumber(summary.hitCount)}
-                </Text>
-                <Text size="xs" c="dimmed" className="tabular-nums">
-                  із {formatNumber(summary.totalVideos)} ({Math.round((summary.hitCount / summary.totalVideos) * 100)}%)
-                </Text>
-              </Group>
+              <Text
+                size="sm"
+                fw={700}
+                className="tabular-nums"
+                style={{ color: 'var(--obsidian-positive)' }}
+              >
+                {formatNumber(summary.hitCount)} із {formatNumber(summary.totalVideos)} (
+                {Math.round((summary.hitCount / summary.totalVideos) * 100)}%)
+              </Text>
             </div>
 
-            <div className="obsidian-bento-card" style={{ gap: 6, padding: '14px 16px' }}>
-              <Text size="xs" c="dimmed" fw={500}>
-                Медіана переглядів зрізу
+            <div className="obsidian-analyzer-strip-item">
+              <Text size="xs" c="dimmed">
+                Медіана зрізу:
               </Text>
-              <Group gap="xs" align="baseline">
-                <Text fw={700} fz={24} className="tabular-nums">
-                  {formatNumber(summary.medianViews)}
-                </Text>
+              <Text size="sm" fw={700} className="tabular-nums">
+                {formatNumber(summary.medianViews)}
+              </Text>
+            </div>
+
+            {summary.topOutlier && (
+              <div className="obsidian-analyzer-strip-item">
                 <Text size="xs" c="dimmed">
-                  типове відео
+                  Найсильніший заліт:
                 </Text>
-              </Group>
-            </div>
-
-            <div className="obsidian-bento-card" style={{ gap: 6, padding: '14px 16px' }}>
-              <Text size="xs" c="dimmed" fw={500}>
-                Найсильніший заліт
-              </Text>
-              {summary.topOutlier ? (
-                <div>
-                  <Group gap={6} align="baseline">
-                    <Text fw={700} fz={22} className="tabular-nums" style={{ color: '#fbbf24' }}>
-                      {formatOutlierMultiplier(summary.topOutlier.outlierScore)}
-                    </Text>
-                    <Text size="xs" c="dimmed" className="tabular-nums">
-                      ({formatCompactNumber(summary.topOutlier.views)} перегл.)
-                    </Text>
-                  </Group>
-                  <Text size="xs" c="dimmed" truncate mt={2}>
-                    {summary.topOutlier.title ?? summary.topOutlier.accountName}
-                  </Text>
-                </div>
-              ) : (
-                <Text size="sm" c="dimmed">
-                  —
-                </Text>
-              )}
-            </div>
-
-            <div className="obsidian-bento-card" style={{ gap: 6, padding: '14px 16px' }}>
-              <Text size="xs" c="dimmed" fw={500}>
-                У вашій базі знань
-              </Text>
-              <Group gap="xs" align="baseline">
-                <Text fw={700} fz={24} className="tabular-nums">
-                  {formatNumber(summary.annotatedCount)}
-                </Text>
-                <Text size="xs" c="dimmed" className="tabular-nums">
-                  позначено · {formatNumber(summary.favoriteCount)} у ★
-                </Text>
-              </Group>
-            </div>
-          </div>
-
-          {/* Auto Insights (Zero-API factual takeaways) */}
-          {report.autoInsights.length > 0 && (
-            <div className="obsidian-bento-card" style={{ gap: 10, padding: '16px 18px' }}>
-              <Group gap={6}>
-                <CheckCircle2 size={15} color="#34d399" aria-hidden="true" />
-                <Text size="sm" fw={600}>
-                  Швидкі авто-висновки по ваших відео
-                </Text>
-              </Group>
-
-              <div className="obsidian-auto-insights-grid">
-                {report.autoInsights.map((insight) => (
-                  <div
-                    key={insight.id}
-                    className={`obsidian-auto-insight ${
-                      insight.kind === 'positive' ? 'is-positive' : ''
-                    }`}
-                  >
-                    <Text size="xs" fw={700}>
-                      {insight.title}
-                    </Text>
-                    <Text size="xs" c="dimmed" lh={1.45}>
-                      {insight.detail}
-                    </Text>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* 1-Click Gemini AI Summary Card */}
-          <div className="obsidian-ai-card">
-            {hasGeminiApiKey === false ? (
-              <Group justify="space-between" align="center" gap="md" wrap="wrap">
-                <Stack gap={4} style={{ flex: 1, minWidth: 260 }}>
-                  <Group gap={6}>
-                    <Sparkles size={16} color="#fbbf24" aria-hidden="true" />
-                    <Text size="sm" fw={700}>
-                      Підключіть Gemini API для розумного AI-аналізу
-                    </Text>
-                  </Group>
-                  <Text size="xs" c="dimmed" lh={1.5}>
-                    Щоб одним кліком отримувати висновки, чому одні ролики залітають на
-                    тисячі, а інші просідають, плюс ідеї нових відео та відеорозбір за
-                    посиланням — вставте безкоштовний ключ{' '}
-                    <a
-                      href="https://aistudio.google.com/apikey"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ color: '#fbbf24' }}
-                    >
-                      Google AI Studio
-                    </a>
-                    .
-                  </Text>
-                </Stack>
-
-                <Button
-                  type="button"
-                  size="xs"
-                  leftSection={<KeyRound size={14} />}
-                  onClick={onOpenSettings}
+                <Text
+                  size="sm"
+                  fw={700}
+                  className="tabular-nums"
+                  style={{ color: '#fbbf24' }}
                 >
-                  Підключити Gemini API
-                </Button>
-              </Group>
-            ) : (
-              <>
-                <Group justify="space-between" align="center" gap="sm" wrap="wrap">
-                  <div>
-                    <Group gap={8} wrap="wrap" align="center">
-                      <Sparkles size={16} color="#fbbf24" aria-hidden="true" />
-                      <Text size="sm" fw={700}>
-                        AI-підсумок від Gemini
-                      </Text>
-                      <Badge size="xs" variant="light" color="gray">
-                        {formatModelLabel(
-                          scopeAiAnalysis?.modelUsed ?? configuredModel,
-                        )}
-                      </Badge>
-                      {scopeAiAnalysis?.fallbackUsed && (
-                        <span className="obsidian-ai-fallback-pill">
-                          Резервна модель (основна була недоступна)
-                        </span>
-                      )}
-                    </Group>
-                    <Text size="xs" c="dimmed" mt={2}>
-                      {scopeAiAnalysis
-                        ? `Оновлено ${formatDateTime(scopeAiAnalysis.createdAt)} · проаналізовано зріз із ${formatNumber(scopeAiAnalysis.videoCount)} відео`
-                        : 'Gemini проаналізує ваші найсильніші зальоти та провали й підготує 5 ідей і план дій.'}
-                    </Text>
-                  </div>
-
-                  <Group gap="xs" wrap="nowrap">
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant={scopeAiAnalysis ? 'default' : 'filled'}
-                      leftSection={
-                        scopeAiAnalysis ? (
-                          <RefreshCw size={13} />
-                        ) : (
-                          <Sparkles size={13} />
-                        )
-                      }
-                      loading={isLoadingScopeAi}
-                      onClick={() => void handleGenerateScopeAi(Boolean(scopeAiAnalysis))}
-                    >
-                      {scopeAiAnalysis
-                        ? 'Оновити AI-підсумок'
-                        : 'Зробити AI-підсумок'}
-                    </Button>
-                    <Tooltip label="Обрати модель або змінити ключ Gemini API">
-                      <ActionIcon
-                        type="button"
-                        variant="subtle"
-                        color="gray"
-                        size="md"
-                        aria-label="Налаштування Gemini API"
-                        onClick={onOpenSettings}
-                      >
-                        <Settings size={15} />
-                      </ActionIcon>
-                    </Tooltip>
-                  </Group>
-                </Group>
-
-                {scopeAiError && (
-                  <Alert color="orange" variant="light" radius="md" p="xs">
-                    <Text size="xs">{scopeAiError}</Text>
-                  </Alert>
-                )}
-
-                {scopeAiAnalysis && (
-                  <Stack gap="sm">
-                    <div className="obsidian-ai-subbox">
-                      <Text size="xs" fw={700} c="dimmed">
-                        Головний висновок
-                      </Text>
-                      <Text size="sm" lh={1.55}>
-                        {scopeAiAnalysis.result.verdict}
-                      </Text>
-                    </div>
-
-                    <div className="obsidian-ai-two-col">
-                      <div className="obsidian-ai-subbox">
-                        <Text size="xs" fw={700} style={{ color: 'var(--obsidian-positive)' }}>
-                          Що реально залітає
-                        </Text>
-                        <Stack gap={6}>
-                          {scopeAiAnalysis.result.whatWorks.map((item, idx) => (
-                            <div key={idx}>
-                              <Text size="xs" fw={600}>
-                                {item.pattern}
-                              </Text>
-                              <Text size="xs" c="dimmed">
-                                {item.evidence}
-                              </Text>
-                            </div>
-                          ))}
-                        </Stack>
-                      </div>
-
-                      <div className="obsidian-ai-subbox">
-                        <Text size="xs" fw={700} style={{ color: '#f87171' }}>
-                          Що зливає перегляди
-                        </Text>
-                        <Stack gap={6}>
-                          {scopeAiAnalysis.result.whatFails.map((item, idx) => (
-                            <div key={idx}>
-                              <Text size="xs" fw={600}>
-                                {item.issue}
-                              </Text>
-                              <Text size="xs" c="dimmed">
-                                {item.evidence}
-                              </Text>
-                            </div>
-                          ))}
-                        </Stack>
-                      </div>
-                    </div>
-
-                    <div className="obsidian-ai-two-col">
-                      <div className="obsidian-ai-subbox">
-                        <Text size="xs" fw={700} style={{ color: '#fbbf24' }}>
-                          5 ідей / заголовків для наступних відео
-                        </Text>
-                        <Stack gap={6}>
-                          {scopeAiAnalysis.result.nextIdeas.map((idea, idx) => (
-                            <div key={idx}>
-                              <Text size="xs" fw={600}>
-                                {idx + 1}. {idea.title}
-                              </Text>
-                              <Text size="xs" c="dimmed">
-                                {idea.why}
-                              </Text>
-                            </div>
-                          ))}
-                        </Stack>
-                      </div>
-
-                      <div className="obsidian-ai-subbox">
-                        <Text size="xs" fw={700}>
-                          План дій на цей тиждень
-                        </Text>
-                        <Stack gap={6}>
-                          {scopeAiAnalysis.result.actionPlan.map((step, idx) => (
-                            <Text key={idx} size="xs" lh={1.45}>
-                              <b>{idx + 1}.</b> {step}
-                            </Text>
-                          ))}
-                        </Stack>
-                      </div>
-                    </div>
-                  </Stack>
-                )}
-              </>
+                  {formatOutlierMultiplier(summary.topOutlier.outlierScore)} (
+                  {formatCompactNumber(summary.topOutlier.views)})
+                </Text>
+              </div>
             )}
           </div>
 
-          {/* Tag Insights (only when user actually tagged videos) & Title Length */}
-          {report.tagStats.length > 0 ? (
-            <div className="obsidian-analyzer-insights-grid">
-              <div className="obsidian-bento-card" style={{ gap: 10, padding: '16px 18px' }}>
-                <Group justify="space-between" align="center">
-                  <Group gap={6}>
-                    <Tag size={14} color="#fbbf24" aria-hidden="true" />
-                    <Text size="sm" fw={600}>
-                      Ефективність ваших тегів
-                    </Text>
-                  </Group>
-                  {selectedTagFilter && (
-                    <Button
-                      type="button"
-                      size="compact-xs"
-                      variant="subtle"
-                      color="gray"
-                      leftSection={<X size={12} />}
-                      onClick={() => setSelectedTagFilter(null)}
-                    >
-                      Скинути тег
-                    </Button>
-                  )}
-                </Group>
+          {/* Monotask Main Switch: AI Summary vs Video List */}
+          <Tabs
+            value={activeWorkspaceTab}
+            onChange={(val) => {
+              if (val === 'ai' || val === 'videos') {
+                setActiveWorkspaceTab(val);
+              }
+            }}
+          >
+            <Tabs.List mb="md">
+              <Tabs.Tab value="ai" leftSection={<Sparkles size={14} />}>
+                AI-підсумок
+              </Tabs.Tab>
+              <Tabs.Tab value="videos" leftSection={<ListVideo size={14} />}>
+                Відео та зальоти ({formatNumber(summary.totalVideos)})
+              </Tabs.Tab>
+            </Tabs.List>
 
-                <Stack gap={6}>
-                  {report.tagStats.map((stat) => {
-                    const isTagActive =
-                      selectedTagFilter?.toLocaleLowerCase('uk-UA') ===
-                      stat.tag.toLocaleLowerCase('uk-UA');
-                    return (
-                      <button
-                        key={stat.tag}
-                        type="button"
-                        className={`obsidian-insight-row ${isTagActive ? 'is-active' : ''}`}
-                        onClick={() =>
-                          setSelectedTagFilter((prev) =>
-                            prev?.toLocaleLowerCase('uk-UA') ===
-                            stat.tag.toLocaleLowerCase('uk-UA')
-                              ? null
-                              : stat.tag,
-                          )
-                        }
-                      >
-                        <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
-                          <span className="obsidian-tag-pill">#{stat.tag}</span>
-                          <Text size="xs" c="dimmed" className="tabular-nums">
-                            {stat.videoCount} відео
+            <Tabs.Panel value="ai">
+              <Stack gap="md">
+                {/* 1-Click Gemini AI Summary Card */}
+                <div className="obsidian-ai-card">
+                  {hasGeminiApiKey === false ? (
+                    <Group justify="space-between" align="center" gap="md" wrap="wrap">
+                      <Stack gap={4} style={{ flex: 1, minWidth: 260 }}>
+                        <Group gap={6}>
+                          <Sparkles size={16} color="#fbbf24" aria-hidden="true" />
+                          <Text size="sm" fw={700}>
+                            Підключіть Gemini API для 1-клік AI-підсумків
                           </Text>
                         </Group>
-                        <Group gap={12} wrap="nowrap" className="tabular-nums">
-                          <Text size="xs" c="dimmed">
-                            мед. {formatCompactNumber(stat.medianViews)}
-                          </Text>
-                          <Text
-                            size="xs"
-                            fw={700}
-                            style={{
-                              color:
-                                stat.averageOutlierScore >= 2.0
-                                  ? 'var(--obsidian-positive)'
-                                  : 'var(--obsidian-fg)',
-                            }}
+                        <Text size="xs" c="dimmed" lh={1.5}>
+                          Вставте безкоштовний ключ із{' '}
+                          <a
+                            href="https://aistudio.google.com/apikey"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: '#fbbf24' }}
                           >
-                            {formatOutlierMultiplier(stat.averageOutlierScore)}
-                          </Text>
-                          <Text size="xs" c="dimmed">
-                            {stat.hitRatePercent}% зал.
-                          </Text>
-                        </Group>
-                      </button>
-                    );
-                  })}
-                </Stack>
-              </div>
-
-              <div className="obsidian-bento-card" style={{ gap: 10, padding: '16px 18px' }}>
-                <Group gap={6}>
-                  <Flame size={14} color="#fbbf24" aria-hidden="true" />
-                  <Text size="sm" fw={600}>
-                    Довжина підписів (авто-статистика)
-                  </Text>
-                </Group>
-
-                <Stack gap={6}>
-                  {report.titleLengthStats.map((row) => (
-                    <div key={row.bucket} className="obsidian-insight-row is-static">
-                      <Group gap={8} wrap="nowrap">
-                        <Text size="xs" fw={500}>
-                          {row.labelUk}
+                            Google AI Studio
+                          </a>{' '}
+                          — і Gemini за кілька секунд пояснить, що саме залітає, які помилки
+                          зливають перегляди та дасть 5 готових ідей.
                         </Text>
-                        <Text size="xs" c="dimmed" className="tabular-nums">
-                          ({row.videoCount})
+                      </Stack>
+
+                      <Button
+                        type="button"
+                        size="xs"
+                        leftSection={<KeyRound size={14} />}
+                        onClick={onOpenSettings}
+                      >
+                        Підключити Gemini API
+                      </Button>
+                    </Group>
+                  ) : (
+                    <>
+                      <Group justify="space-between" align="center" gap="sm" wrap="wrap">
+                        <div>
+                          <Group gap={8} wrap="wrap" align="center">
+                            <Sparkles size={16} color="#fbbf24" aria-hidden="true" />
+                            <Text size="sm" fw={700}>
+                              AI-підсумок від Gemini
+                            </Text>
+                            <Badge size="xs" variant="light" color="gray">
+                              {formatModelLabel(
+                                scopeAiAnalysis?.modelUsed ?? configuredModel,
+                              )}
+                            </Badge>
+                            {scopeAiAnalysis?.fallbackUsed && (
+                              <span className="obsidian-ai-fallback-pill">
+                                Резервна модель
+                              </span>
+                            )}
+                          </Group>
+                          <Text size="xs" c="dimmed" mt={2}>
+                            {scopeAiAnalysis
+                              ? `Оновлено ${formatDateTime(scopeAiAnalysis.createdAt)} · зріз із ${formatNumber(scopeAiAnalysis.videoCount)} відео`
+                              : 'Натисніть кнопку праворуч — Gemini стисло розкладе зальоти, провали та ідеї.'}
+                          </Text>
+                        </div>
+
+                        <Group gap="xs" wrap="nowrap">
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant={scopeAiAnalysis ? 'default' : 'filled'}
+                            leftSection={
+                              scopeAiAnalysis ? (
+                                <RefreshCw size={13} />
+                              ) : (
+                                <Sparkles size={13} />
+                              )
+                            }
+                            loading={isLoadingScopeAi}
+                            onClick={() =>
+                              void handleGenerateScopeAi(Boolean(scopeAiAnalysis))
+                            }
+                          >
+                            {scopeAiAnalysis ? 'Оновити' : 'Зробити AI-підсумок'}
+                          </Button>
+                          <Tooltip label="Налаштування Gemini API">
+                            <ActionIcon
+                              type="button"
+                              variant="subtle"
+                              color="gray"
+                              size="md"
+                              aria-label="Налаштування Gemini API"
+                              onClick={onOpenSettings}
+                            >
+                              <Settings size={15} />
+                            </ActionIcon>
+                          </Tooltip>
+                        </Group>
+                      </Group>
+
+                      {scopeAiError && (
+                        <Alert color="orange" variant="light" radius="md" p="xs">
+                          <Text size="xs">{scopeAiError}</Text>
+                        </Alert>
+                      )}
+
+                      {scopeAiAnalysis && (
+                        <Stack gap="sm">
+                          <SegmentedControl
+                            size="xs"
+                            radius="md"
+                            value={activeAiSection}
+                            onChange={(val) => {
+                              if (
+                                val === 'verdict' ||
+                                val === 'works' ||
+                                val === 'fails' ||
+                                val === 'ideas'
+                              ) {
+                                setActiveAiSection(val);
+                              }
+                            }}
+                            data={[
+                              { value: 'verdict', label: 'Головне' },
+                              { value: 'works', label: 'Що залітає' },
+                              { value: 'fails', label: 'Що зливає' },
+                              {
+                                value: 'ideas',
+                                label: `Ідеї (${String(scopeAiAnalysis.result.nextIdeas.length)})`,
+                              },
+                            ]}
+                          />
+
+                          {activeAiSection === 'verdict' && (
+                            <Stack gap="sm">
+                              <div className="obsidian-ai-subbox">
+                                <Text size="xs" fw={700} c="dimmed">
+                                  Вердикт по зрізу
+                                </Text>
+                                <Text size="sm" lh={1.6}>
+                                  {scopeAiAnalysis.result.verdict}
+                                </Text>
+                              </div>
+
+                              <div className="obsidian-ai-subbox">
+                                <Text size="xs" fw={700} style={{ color: '#fbbf24' }}>
+                                  План дій на цей тиждень
+                                </Text>
+                                <Stack gap={8}>
+                                  {scopeAiAnalysis.result.actionPlan.map((step, idx) => (
+                                    <Text key={idx} size="sm" lh={1.5}>
+                                      <b>{idx + 1}.</b> {step}
+                                    </Text>
+                                  ))}
+                                </Stack>
+                              </div>
+                            </Stack>
+                          )}
+
+                          {activeAiSection === 'works' && (
+                            <Stack gap={8}>
+                              {scopeAiAnalysis.result.whatWorks.map((item, idx) => (
+                                <div key={idx} className="obsidian-ai-subbox">
+                                  <Text
+                                    size="sm"
+                                    fw={600}
+                                    style={{ color: 'var(--obsidian-positive)' }}
+                                  >
+                                    {item.pattern}
+                                  </Text>
+                                  <Text size="xs" c="dimmed" lh={1.55}>
+                                    {item.evidence}
+                                  </Text>
+                                </div>
+                              ))}
+                            </Stack>
+                          )}
+
+                          {activeAiSection === 'fails' && (
+                            <Stack gap={8}>
+                              {scopeAiAnalysis.result.whatFails.map((item, idx) => (
+                                <div key={idx} className="obsidian-ai-subbox">
+                                  <Text size="sm" fw={600} style={{ color: '#f87171' }}>
+                                    {item.issue}
+                                  </Text>
+                                  <Text size="xs" c="dimmed" lh={1.55}>
+                                    {item.evidence}
+                                  </Text>
+                                </div>
+                              ))}
+                            </Stack>
+                          )}
+
+                          {activeAiSection === 'ideas' && (
+                            <Stack gap={8}>
+                              {scopeAiAnalysis.result.nextIdeas.map((idea, idx) => {
+                                const isCopied = copiedIdeaIdx === idx;
+                                return (
+                                  <div key={idx} className="obsidian-ai-idea-row">
+                                    <div style={{ minWidth: 0 }}>
+                                      <Text size="sm" fw={600}>
+                                        {idx + 1}. {idea.title}
+                                      </Text>
+                                      <Text size="xs" c="dimmed" mt={2} lh={1.5}>
+                                        {idea.why}
+                                      </Text>
+                                    </div>
+
+                                    <Tooltip label="Скопіювати заголовок">
+                                      <ActionIcon
+                                        type="button"
+                                        size="sm"
+                                        variant="subtle"
+                                        color={isCopied ? 'teal' : 'gray'}
+                                        aria-label={`Скопіювати ідею ${String(idx + 1)}`}
+                                        onClick={() => void handleCopyIdea(idx, idea.title)}
+                                      >
+                                        {isCopied ? <Check size={14} /> : <Copy size={14} />}
+                                      </ActionIcon>
+                                    </Tooltip>
+                                  </div>
+                                );
+                              })}
+                            </Stack>
+                          )}
+                        </Stack>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {/* Math Auto-Insights: visible right away before first AI summary, collapsed cleanly after */}
+                {report.autoInsights.length > 0 &&
+                  (scopeAiAnalysis ? (
+                    <details className="yt-info-details">
+                      <summary>
+                        Швидкі математичні факти по відео (без AI ·{' '}
+                        {report.autoInsights.length})
+                      </summary>
+                      <div className="obsidian-auto-insights-grid" style={{ marginTop: 8 }}>
+                        {report.autoInsights.map((insight) => (
+                          <div
+                            key={insight.id}
+                            className={`obsidian-auto-insight ${
+                              insight.kind === 'positive' ? 'is-positive' : ''
+                            }`}
+                          >
+                            <Text size="xs" fw={700}>
+                              {insight.title}
+                            </Text>
+                            <Text size="xs" c="dimmed" lh={1.45}>
+                              {insight.detail}
+                            </Text>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  ) : (
+                    <div
+                      className="obsidian-bento-card"
+                      style={{ gap: 10, padding: '16px 18px' }}
+                    >
+                      <Group gap={6}>
+                        <CheckCircle2 size={15} color="#34d399" aria-hidden="true" />
+                        <Text size="sm" fw={600}>
+                          Швидкі авто-висновки по ваших відео
                         </Text>
                       </Group>
-                      {row.videoCount > 0 ? (
-                        <Group gap={12} wrap="nowrap" className="tabular-nums">
-                          <Text size="xs" c="dimmed">
-                            мед. {formatCompactNumber(row.medianViews)}
-                          </Text>
-                          <Text size="xs" fw={700}>
-                            {formatOutlierMultiplier(row.averageOutlierScore)}
-                          </Text>
-                          <Text size="xs" c="dimmed">
-                            {row.hitRatePercent}% зал.
-                          </Text>
-                        </Group>
-                      ) : (
-                        <Text size="xs" c="dimmed">
-                          —
-                        </Text>
-                      )}
+
+                      <div className="obsidian-auto-insights-grid">
+                        {report.autoInsights.map((insight) => (
+                          <div
+                            key={insight.id}
+                            className={`obsidian-auto-insight ${
+                              insight.kind === 'positive' ? 'is-positive' : ''
+                            }`}
+                          >
+                            <Text size="xs" fw={700}>
+                              {insight.title}
+                            </Text>
+                            <Text size="xs" c="dimmed" lh={1.45}>
+                              {insight.detail}
+                            </Text>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   ))}
-                </Stack>
-              </div>
-            </div>
-          ) : (
-            <details className="yt-info-details">
-              <summary>Детальна статистика за довжиною підписів</summary>
-              <Stack gap={6} mt={6}>
-                {report.titleLengthStats.map((row) => (
-                  <div key={row.bucket} className="obsidian-insight-row is-static">
-                    <Group gap={8} wrap="nowrap">
-                      <Text size="xs" fw={500}>
-                        {row.labelUk}
-                      </Text>
-                      <Text size="xs" c="dimmed" className="tabular-nums">
-                        ({row.videoCount})
-                      </Text>
-                    </Group>
-                    {row.videoCount > 0 ? (
-                      <Group gap={12} wrap="nowrap" className="tabular-nums">
-                        <Text size="xs" c="dimmed">
-                          мед. {formatCompactNumber(row.medianViews)}
-                        </Text>
-                        <Text size="xs" fw={700}>
-                          {formatOutlierMultiplier(row.averageOutlierScore)}
-                        </Text>
-                        <Text size="xs" c="dimmed">
-                          {row.hitRatePercent}% зал.
+              </Stack>
+            </Tabs.Panel>
+
+            <Tabs.Panel value="videos">
+              <Stack gap="md">
+                {report.tagStats.length > 0 && (
+                  <div
+                    className="obsidian-bento-card"
+                    style={{ gap: 10, padding: '14px 16px' }}
+                  >
+                    <Group justify="space-between" align="center">
+                      <Group gap={6}>
+                        <Tag size={14} color="#fbbf24" aria-hidden="true" />
+                        <Text size="sm" fw={600}>
+                          Ефективність ваших тегів
                         </Text>
                       </Group>
-                    ) : (
-                      <Text size="xs" c="dimmed">
-                        —
-                      </Text>
-                    )}
-                  </div>
-                ))}
-              </Stack>
-            </details>
-          )}
+                      {selectedTagFilter && (
+                        <Button
+                          type="button"
+                          size="compact-xs"
+                          variant="subtle"
+                          color="gray"
+                          leftSection={<X size={12} />}
+                          onClick={() => setSelectedTagFilter(null)}
+                        >
+                          Скинути тег
+                        </Button>
+                      )}
+                    </Group>
 
-          {/* Videos Table Controls */}
+                    <Stack gap={6}>
+                      {report.tagStats.map((stat) => {
+                        const isTagActive =
+                          selectedTagFilter?.toLocaleLowerCase('uk-UA') ===
+                          stat.tag.toLocaleLowerCase('uk-UA');
+                        return (
+                          <button
+                            key={stat.tag}
+                            type="button"
+                            className={`obsidian-insight-row ${isTagActive ? 'is-active' : ''}`}
+                            onClick={() =>
+                              setSelectedTagFilter((prev) =>
+                                prev?.toLocaleLowerCase('uk-UA') ===
+                                stat.tag.toLocaleLowerCase('uk-UA')
+                                  ? null
+                                  : stat.tag,
+                              )
+                            }
+                          >
+                            <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
+                              <span className="obsidian-tag-pill">#{stat.tag}</span>
+                              <Text size="xs" c="dimmed" className="tabular-nums">
+                                {stat.videoCount} відео
+                              </Text>
+                            </Group>
+                            <Group gap={12} wrap="nowrap" className="tabular-nums">
+                              <Text size="xs" c="dimmed">
+                                мед. {formatCompactNumber(stat.medianViews)}
+                              </Text>
+                              <Text
+                                size="xs"
+                                fw={700}
+                                style={{
+                                  color:
+                                    stat.averageOutlierScore >= 2.0
+                                      ? 'var(--obsidian-positive)'
+                                      : 'var(--obsidian-fg)',
+                                }}
+                              >
+                                {formatOutlierMultiplier(stat.averageOutlierScore)}
+                              </Text>
+                              <Text size="xs" c="dimmed">
+                                {stat.hitRatePercent}% зал.
+                              </Text>
+                            </Group>
+                          </button>
+                        );
+                      })}
+                    </Stack>
+                  </div>
+                )}
+
+                {/* Videos Table Controls */}
           <Group justify="space-between" align="center" gap="xs" wrap="wrap">
             <Group gap={6} wrap="wrap">
               {(
@@ -1383,6 +1390,9 @@ export function ContentAnalyzerView({
               </Table>
             </ScrollArea>
           </Paper>
+              </Stack>
+            </Tabs.Panel>
+          </Tabs>
         </>
       )}
 

@@ -428,15 +428,19 @@ export function computeAutoInsights(
   if (hookItems.length >= 3 && plainItems.length >= 3) {
     const hookStat = computeHitStats(hookItems);
     const plainStat = computeHitStats(plainItems);
-    if (
-      hookStat.hitPercent >= plainStat.hitPercent + 3 ||
-      hookStat.avgScore >= plainStat.avgScore + 0.5
-    ) {
+    if (hookStat.hitPercent >= plainStat.hitPercent + 3) {
       insights.push({
         id: 'hook-punctuation',
         kind: 'positive',
-        title: 'Питання (?) та інтрига (…) підсилюють перегляди',
-        detail: `Відео з інтригою чи питанням у підписі залітають у ${String(hookStat.hitPercent)}% випадків (${String(hookStat.avgScore)}× у середньому) проти ${String(plainStat.hitPercent)}% (${String(plainStat.avgScore)}×) у звичайних назв.`,
+        title: 'Питання (?) та інтрига (…) дають більше зальотів',
+        detail: `${String(hookStat.hitPercent)}% зальотів (${String(hookStat.avgScore)}× у середньому) проти ${String(plainStat.hitPercent)}% (${String(plainStat.avgScore)}×) у звичайних назв.`,
+      });
+    } else if (hookStat.avgScore >= plainStat.avgScore + 0.6) {
+      insights.push({
+        id: 'hook-punctuation',
+        kind: 'positive',
+        title: 'Питання (?) та інтрига (…) дають сильніші піки',
+        detail: `Середній індекс таких роликів — ${String(hookStat.avgScore)}× проти ${String(plainStat.avgScore)}× у звичайних назв (зальоти: ${String(hookStat.hitPercent)}% vs ${String(plainStat.hitPercent)}%).`,
       });
     } else if (plainStat.hitPercent >= hookStat.hitPercent + 5) {
       insights.push({

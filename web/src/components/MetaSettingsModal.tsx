@@ -3,17 +3,25 @@ import {
   Badge,
   Button,
   Checkbox,
-  Divider,
   Group,
   Loader,
   Modal,
   PasswordInput,
   Select,
   Stack,
+  Tabs,
   Text,
   TextInput,
 } from '@mantine/core';
-import { Download, ExternalLink, KeyRound, Settings, Sparkles, Upload } from 'lucide-react';
+import {
+  Download,
+  ExternalLink,
+  HardDrive,
+  KeyRound,
+  Settings,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
 import {
   useEffect,
   useRef,
@@ -31,7 +39,9 @@ import {
 import type { BackupPayload, GeminiModelId } from '../types';
 import { triggerJsonDownload } from '../utils/browserActions';
 
-const GEMINI_MODEL_OPTIONS: readonly { value: GeminiModelId; label: string }[] = [
+export type SettingsModalTab = 'backup' | 'ai' | 'sources';
+
+const FREE_GEMINI_MODELS: readonly { value: GeminiModelId; label: string }[] = [
   {
     value: 'gemini-4-hydrogen',
     label: 'Gemini 4 Hydrogen (Рекомендовано · Безкоштовний тариф)',
@@ -42,16 +52,13 @@ const GEMINI_MODEL_OPTIONS: readonly { value: GeminiModelId; label: string }[] =
   },
   {
     value: 'gemini-3.1-flash-lite',
-    label: 'Gemini 3.1 Flash-Lite (Резервна економна · Безкоштовний тариф)',
-  },
-  {
-    value: 'gemini-4-neon',
-    label: 'Gemini 4 Neon (Максимальна глибина · Платний тариф)',
+    label: 'Gemini 3.1 Flash-Lite (Резервна · Безкоштовний тариф)',
   },
 ];
 
 export interface MetaSettingsModalProps {
   opened: boolean;
+  initialTab?: SettingsModalTab;
   onClose: () => void;
   onSaved: (message: string) => void;
   onBackupRestored?: (message: string) => void;
@@ -73,11 +80,13 @@ function isValidBackupShape(raw: unknown): raw is BackupPayload {
 
 export function MetaSettingsModal({
   opened,
+  initialTab = 'backup',
   onClose,
   onSaved,
   onBackupRestored,
 }: MetaSettingsModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [activeTab, setActiveTab] = useState<SettingsModalTab>(initialTab);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isExportingBackup, setIsExportingBackup] = useState(false);
@@ -106,6 +115,7 @@ export function MetaSettingsModal({
     if (!opened) {
       return;
     }
+    setActiveTab(initialTab);
     setErrorMessage(null);
     setPendingBackup(null);
     setBackupNotice(null);
@@ -124,7 +134,11 @@ export function MetaSettingsModal({
         setIgAccountId(view.instagramBusinessAccountId);
         setFbPageId(view.facebookPageId);
         setHasSavedGeminiKey(view.hasGeminiApiKey);
-        setGeminiModel(view.geminiModel);
+        const safeModel =
+          view.geminiModel === 'gemini-4-neon'
+            ? 'gemini-4-hydrogen'
+            : view.geminiModel;
+        setGeminiModel(safeModel);
       })
       .catch((error: unknown) => {
         setErrorMessage(
@@ -134,7 +148,7 @@ export function MetaSettingsModal({
         );
       })
       .finally(() => setIsLoading(false));
-  }, [opened]);
+  }, [opened, initialTab]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -257,7 +271,7 @@ export function MetaSettingsModal({
       opened={opened}
       onClose={onClose}
       centered
-      size="md"
+      size={540}
       title={
         <Group gap={8}>
           <Settings size={18} />
@@ -276,311 +290,340 @@ export function MetaSettingsModal({
         </Group>
       ) : (
         <form onSubmit={(e) => void handleSubmit(e)}>
-          <Stack gap="md">
-            <Stack gap="xs">
-              <Text size="xs" fw={600}>
-                Резервна копія та перенесення на інший ПК
-              </Text>
-              <Text size="xs" c="dimmed">
-                Зберігає всі папки, сторінки, проєкти та історію підрахунків в один
-                файл (без ваших API-ключів).
-              </Text>
-
-              <Group gap="xs" wrap="wrap">
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="light"
-                  leftSection={<Download size={14} />}
-                  loading={isExportingBackup}
-                  disabled={isRestoringBackup}
-                  onClick={() => void handleExportBackup()}
-                >
-                  Зберегти бекап
-                </Button>
-
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="default"
-                  leftSection={<Upload size={14} />}
-                  disabled={isExportingBackup || isRestoringBackup}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  Відновити з файлу
-                </Button>
-
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="application/json,.json"
-                  style={{ display: 'none' }}
-                  onChange={(e) => void handleBackupFileSelected(e)}
-                />
-              </Group>
-
-              {backupNotice && (
-                <Text size="xs" c="teal">
-                  {backupNotice}
-                </Text>
-              )}
-
-              {pendingBackup && (
-                <Alert color="orange" variant="light" radius="md" p="xs">
-                  <Stack gap="xs">
-                    <Text size="xs">
-                      У файлі: <b>{pendingBackup.folders.length}</b> пап.,{' '}
-                      <b>{pendingBackup.accounts.length}</b> стор.,{' '}
-                      <b>{pendingBackup.snapshots.length}</b> підрахунків. Поточну базу
-                      буде замінено — продовжити?
-                    </Text>
-                    <Group gap="xs">
-                      <Button
-                        type="button"
-                        size="compact-xs"
-                        color="orange"
-                        loading={isRestoringBackup}
-                        onClick={() => void handleConfirmRestoreBackup()}
-                      >
-                        Підтвердити відновлення
-                      </Button>
-                      <Button
-                        type="button"
-                        size="compact-xs"
-                        variant="default"
-                        disabled={isRestoringBackup}
-                        onClick={() => setPendingBackup(null)}
-                      >
-                        Скасувати
-                      </Button>
-                    </Group>
-                  </Stack>
-                </Alert>
-              )}
-            </Stack>
-
-            <Divider />
-
-            <Stack gap="xs">
-              <Group justify="space-between" align="center">
-                <Group gap={6}>
-                  <Sparkles size={15} color="#fbbf24" />
-                  <Text size="xs" fw={600}>
-                    AI-аналізатор (Google Gemini API)
-                  </Text>
-                </Group>
-                <Badge
-                  size="sm"
-                  variant="light"
-                  color={hasSavedGeminiKey ? 'teal' : 'gray'}
-                >
-                  {hasSavedGeminiKey ? 'Підключено' : 'Не підключено'}
-                </Badge>
-              </Group>
-
-              <Text size="xs" c="dimmed" lh={1.45}>
-                Для 1-клік підсумків та розбору роликів на сторінці «Аналізатор».{' '}
-                <a
-                  href="https://aistudio.google.com/apikey"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ color: '#fbbf24', display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                >
-                  <span>Отримати безкоштовний ключ у Google AI Studio</span>
-                  <ExternalLink size={11} aria-hidden="true" />
-                </a>
-              </Text>
-
-              <PasswordInput
-                size="xs"
-                label={
-                  hasSavedGeminiKey
-                    ? 'Новий ключ Gemini API (залиште порожнім, щоб не змінювати)'
-                    : 'Ключ Gemini API'
-                }
-                name="geminiApiKey"
-                placeholder="AIzaSy..."
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                disabled={clearGeminiKey}
-                value={newGeminiKey}
-                onChange={(e) => setNewGeminiKey(e.currentTarget.value)}
-              />
-
-              {hasSavedGeminiKey && (
-                <Checkbox
-                  size="xs"
-                  name="clearGeminiApiKey"
-                  label="Видалити збережений ключ Gemini API"
-                  checked={clearGeminiKey}
-                  onChange={(e) => setClearGeminiKey(e.currentTarget.checked)}
-                />
-              )}
-
-              <Select
-                size="xs"
-                label="Пріоритетна модель Gemini"
-                description="Якщо модель перевантажена або недоступна на безкоштовному тарифі, програма автоматично спробує наступну модель у списку."
-                data={[...GEMINI_MODEL_OPTIONS]}
-                value={geminiModel}
-                onChange={(val) => {
-                  if (val) {
-                    setGeminiModel(val as GeminiModelId);
-                  }
-                }}
-              />
-            </Stack>
-
-            <Divider />
-
-            <Alert
-              color="gray"
-              variant="light"
-              radius="md"
-              p="xs"
-              icon={<KeyRound size={15} />}
-            >
-              <Text size="xs">
-                Програма працює з коробки без жодних ключів. Якщо у вас багато
-                великих YouTube-каналів (100+ Shorts), безкоштовний ключ{' '}
-                <b>YouTube Data API v3</b> дозволяє збирати по 50 відео за 1 запит
-                миттєво та без лімітів.
-              </Text>
-            </Alert>
-
-            <Group justify="space-between" align="center">
-              <Text size="xs" fw={600}>
-                Ключ YouTube Data API (необов’язково):
-              </Text>
-              <Badge
-                size="sm"
-                variant="light"
-                color={hasSavedYtKey ? 'teal' : 'gray'}
-              >
-                {hasSavedYtKey ? 'Підключено' : 'Не використовується'}
-              </Badge>
-            </Group>
-
-            <PasswordInput
-              label={
-                hasSavedYtKey
-                  ? 'Новий ключ YouTube Data API (залиште порожнім, щоб не змінювати)'
-                  : 'Ключ YouTube Data API'
+          <Tabs
+            value={activeTab}
+            onChange={(val) => {
+              if (val === 'backup' || val === 'ai' || val === 'sources') {
+                setActiveTab(val);
               }
-              name="youtubeApiKey"
-              placeholder="AIzaSy..."
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              disabled={clearYtKey}
-              value={newYtKey}
-              onChange={(e) => setNewYtKey(e.currentTarget.value)}
-            />
+            }}
+          >
+            <Tabs.List mb="md">
+              <Tabs.Tab value="ai" leftSection={<Sparkles size={14} />}>
+                AI (Gemini)
+              </Tabs.Tab>
+              <Tabs.Tab value="backup" leftSection={<HardDrive size={14} />}>
+                Бекап
+              </Tabs.Tab>
+              <Tabs.Tab value="sources" leftSection={<KeyRound size={14} />}>
+                YouTube / Meta
+              </Tabs.Tab>
+            </Tabs.List>
 
-            {hasSavedYtKey && (
-              <Checkbox
-                name="clearYoutubeApiKey"
-                label="Видалити збережений ключ YouTube API"
-                checked={clearYtKey}
-                onChange={(e) => setClearYtKey(e.currentTarget.checked)}
-              />
-            )}
-
-            {/* Meta Graph API tucked cleanly inside collapsed native <details> */}
-            <details className="yt-info-details">
-              <summary>
-                Додатково: Meta Graph API (для бізнес-акаунтів Instagram /
-                Facebook)
-              </summary>
-
-              <Stack gap="sm" mt="xs">
+            <Tabs.Panel value="ai">
+              <Stack gap="sm">
                 <Group justify="space-between" align="center">
-                  <Text size="xs" c="dimmed">
-                    Статус Meta API:
+                  <Text size="xs" fw={600}>
+                    Ключ Google Gemini API
                   </Text>
                   <Badge
+                    size="sm"
+                    variant="light"
+                    color={hasSavedGeminiKey ? 'teal' : 'gray'}
+                  >
+                    {hasSavedGeminiKey ? 'Підключено' : 'Не підключено'}
+                  </Badge>
+                </Group>
+
+                <Text size="xs" c="dimmed" lh={1.5}>
+                  Потрібен для 1-клік AI-підсумків і відеорозбору в розділі «Аналізатор».{' '}
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      color: '#fbbf24',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 3,
+                    }}
+                  >
+                    <span>Отримати безкоштовний ключ у Google AI Studio</span>
+                    <ExternalLink size={11} aria-hidden="true" />
+                  </a>
+                </Text>
+
+                <PasswordInput
+                  size="xs"
+                  label={
+                    hasSavedGeminiKey
+                      ? 'Новий ключ (залиште порожнім, щоб не змінювати)'
+                      : 'Вставте ключ Gemini API'
+                  }
+                  name="geminiApiKey"
+                  placeholder="AIzaSy..."
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  disabled={clearGeminiKey}
+                  value={newGeminiKey}
+                  onChange={(e) => setNewGeminiKey(e.currentTarget.value)}
+                />
+
+                {hasSavedGeminiKey && (
+                  <Checkbox
+                    size="xs"
+                    name="clearGeminiApiKey"
+                    label="Видалити збережений ключ Gemini API"
+                    checked={clearGeminiKey}
+                    onChange={(e) => setClearGeminiKey(e.currentTarget.checked)}
+                  />
+                )}
+
+                <Select
+                  size="xs"
+                  label="Основна модель (безкоштовний тариф)"
+                  description="При перевантаженні серверів Google чи ліміті програма сама перемкнеться на резервну модель."
+                  data={[...FREE_GEMINI_MODELS]}
+                  value={geminiModel}
+                  onChange={(val) => {
+                    if (val) {
+                      setGeminiModel(val as GeminiModelId);
+                    }
+                  }}
+                />
+              </Stack>
+            </Tabs.Panel>
+
+            <Tabs.Panel value="backup">
+              <Stack gap="sm">
+                <Text size="xs" c="dimmed" lh={1.5}>
+                  Зберігає всі папки, сторінки, проєкти, нотатки, теги, AI-кеш та історію
+                  підрахунків в один файл <code>.json</code> (без ваших API-ключів).
+                </Text>
+
+                <Group gap="xs" wrap="wrap">
+                  <Button
+                    type="button"
                     size="xs"
                     variant="light"
-                    color={hasSavedMetaToken ? 'teal' : 'gray'}
+                    leftSection={<Download size={14} />}
+                    loading={isExportingBackup}
+                    disabled={isRestoringBackup}
+                    onClick={() => void handleExportBackup()}
                   >
-                    {hasSavedMetaToken ? 'Ключ збережено' : 'Не підключено'}
+                    Зберегти бекап
+                  </Button>
+
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="default"
+                    leftSection={<Upload size={14} />}
+                    disabled={isExportingBackup || isRestoringBackup}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    Відновити з файлу
+                  </Button>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    style={{ display: 'none' }}
+                    onChange={(e) => void handleBackupFileSelected(e)}
+                  />
+                </Group>
+
+                {backupNotice && (
+                  <Text size="xs" c="teal">
+                    {backupNotice}
+                  </Text>
+                )}
+
+                {pendingBackup && (
+                  <Alert color="orange" variant="light" radius="md" p="xs">
+                    <Stack gap="xs">
+                      <Text size="xs">
+                        У файлі: <b>{pendingBackup.folders.length}</b> пап.,{' '}
+                        <b>{pendingBackup.accounts.length}</b> стор.,{' '}
+                        <b>{pendingBackup.snapshots.length}</b> підрахунків. Поточну базу
+                        буде замінено — продовжити?
+                      </Text>
+                      <Group gap="xs">
+                        <Button
+                          type="button"
+                          size="compact-xs"
+                          color="orange"
+                          loading={isRestoringBackup}
+                          onClick={() => void handleConfirmRestoreBackup()}
+                        >
+                          Підтвердити відновлення
+                        </Button>
+                        <Button
+                          type="button"
+                          size="compact-xs"
+                          variant="default"
+                          disabled={isRestoringBackup}
+                          onClick={() => setPendingBackup(null)}
+                        >
+                          Скасувати
+                        </Button>
+                      </Group>
+                    </Stack>
+                  </Alert>
+                )}
+              </Stack>
+            </Tabs.Panel>
+
+            <Tabs.Panel value="sources">
+              <Stack gap="sm">
+                <Alert
+                  color="gray"
+                  variant="light"
+                  radius="md"
+                  p="xs"
+                  icon={<KeyRound size={15} />}
+                >
+                  <Text size="xs">
+                    Збір переглядів працює з коробки без ключів. Ключ{' '}
+                    <b>YouTube Data API v3</b> корисний лише якщо у вас багато великих
+                    каналів (100+ Shorts).
+                  </Text>
+                </Alert>
+
+                <Group justify="space-between" align="center">
+                  <Text size="xs" fw={600}>
+                    Ключ YouTube Data API (необов’язково):
+                  </Text>
+                  <Badge
+                    size="sm"
+                    variant="light"
+                    color={hasSavedYtKey ? 'teal' : 'gray'}
+                  >
+                    {hasSavedYtKey ? 'Підключено' : 'Не використовується'}
                   </Badge>
                 </Group>
 
                 <PasswordInput
                   size="xs"
                   label={
-                    hasSavedMetaToken
-                      ? 'Новий Meta Access Token'
-                      : 'Meta Access Token'
+                    hasSavedYtKey
+                      ? 'Новий ключ YouTube Data API (залиште порожнім, щоб не змінювати)'
+                      : 'Ключ YouTube Data API'
                   }
-                  name="metaAccessToken"
-                  placeholder="EAAB..."
+                  name="youtubeApiKey"
+                  placeholder="AIzaSy..."
                   autoCorrect="off"
                   autoCapitalize="none"
                   spellCheck={false}
-                  disabled={clearMetaToken}
-                  value={newMetaToken}
-                  onChange={(e) => setNewMetaToken(e.currentTarget.value)}
+                  disabled={clearYtKey}
+                  value={newYtKey}
+                  onChange={(e) => setNewYtKey(e.currentTarget.value)}
                 />
 
-                {hasSavedMetaToken && (
+                {hasSavedYtKey && (
                   <Checkbox
                     size="xs"
-                    name="clearMetaToken"
-                    label="Видалити збережений ключ Meta API"
-                    checked={clearMetaToken}
-                    onChange={(e) => setClearMetaToken(e.currentTarget.checked)}
+                    name="clearYoutubeApiKey"
+                    label="Видалити збережений ключ YouTube API"
+                    checked={clearYtKey}
+                    onChange={(e) => setClearYtKey(e.currentTarget.checked)}
                   />
                 )}
 
-                <TextInput
-                  size="xs"
-                  label="ID бізнес-акаунта Instagram"
-                  name="instagramBusinessAccountId"
-                  placeholder="17841400000000000"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  value={igAccountId}
-                  onChange={(e) => setIgAccountId(e.currentTarget.value)}
-                />
+                <details className="yt-info-details">
+                  <summary>
+                    Додатково: Meta Graph API (для бізнес-акаунтів Instagram / Facebook)
+                  </summary>
 
-                <TextInput
-                  size="xs"
-                  label="ID сторінки Facebook"
-                  name="facebookPageId"
-                  placeholder="10008899776655"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  value={fbPageId}
-                  onChange={(e) => setFbPageId(e.currentTarget.value)}
-                />
+                  <Stack gap="sm" mt="xs">
+                    <Group justify="space-between" align="center">
+                      <Text size="xs" c="dimmed">
+                        Статус Meta API:
+                      </Text>
+                      <Badge
+                        size="xs"
+                        variant="light"
+                        color={hasSavedMetaToken ? 'teal' : 'gray'}
+                      >
+                        {hasSavedMetaToken ? 'Ключ збережено' : 'Не підключено'}
+                      </Badge>
+                    </Group>
+
+                    <PasswordInput
+                      size="xs"
+                      label={
+                        hasSavedMetaToken
+                          ? 'Новий Meta Access Token'
+                          : 'Meta Access Token'
+                      }
+                      name="metaAccessToken"
+                      placeholder="EAAB..."
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      disabled={clearMetaToken}
+                      value={newMetaToken}
+                      onChange={(e) => setNewMetaToken(e.currentTarget.value)}
+                    />
+
+                    {hasSavedMetaToken && (
+                      <Checkbox
+                        size="xs"
+                        name="clearMetaToken"
+                        label="Видалити збережений ключ Meta API"
+                        checked={clearMetaToken}
+                        onChange={(e) => setClearMetaToken(e.currentTarget.checked)}
+                      />
+                    )}
+
+                    <TextInput
+                      size="xs"
+                      label="ID бізнес-акаунта Instagram"
+                      name="instagramBusinessAccountId"
+                      placeholder="17841400000000000"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      value={igAccountId}
+                      onChange={(e) => setIgAccountId(e.currentTarget.value)}
+                    />
+
+                    <TextInput
+                      size="xs"
+                      label="ID сторінки Facebook"
+                      name="facebookPageId"
+                      placeholder="10008899776655"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      value={fbPageId}
+                      onChange={(e) => setFbPageId(e.currentTarget.value)}
+                    />
+                  </Stack>
+                </details>
               </Stack>
-            </details>
+            </Tabs.Panel>
 
             {errorMessage && (
-              <Text size="xs" c="red" role="alert">
+              <Text size="xs" c="red" role="alert" mt="sm">
                 {errorMessage}
               </Text>
             )}
 
-            <Group justify="flex-end" mt="xs">
-              <Button
-                type="button"
-                variant="default"
-                onClick={onClose}
-                disabled={isSaving}
-              >
-                Скасувати
-              </Button>
-              <Button type="submit" loading={isSaving}>
-                Зберегти
-              </Button>
+            <Group justify="flex-end" mt="md">
+              {activeTab === 'backup' ? (
+                <Button type="button" variant="default" onClick={onClose}>
+                  Закрити
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="default"
+                    onClick={onClose}
+                    disabled={isSaving}
+                  >
+                    Скасувати
+                  </Button>
+                  <Button type="submit" loading={isSaving}>
+                    Зберегти
+                  </Button>
+                </>
+              )}
             </Group>
-          </Stack>
+          </Tabs>
         </form>
       )}
     </Modal>
