@@ -11,11 +11,9 @@ import {
 import {
   BarChart3,
   Moon,
-  Plus,
   RefreshCw,
   Sparkles,
   Sun,
-  X,
 } from 'lucide-react';
 import type { MouseEvent } from 'react';
 
@@ -31,8 +29,6 @@ export interface DashboardHeaderProps {
   sectionTitle: string;
   sectionColor?: string;
   sectionCount: number;
-  isAddBarOpen: boolean;
-  onToggleAddBar: () => void;
   onRefreshScope: () => void;
   isBusy: boolean;
   hasAccountsInScope: boolean;
@@ -47,8 +43,6 @@ export function DashboardHeader({
   sectionTitle,
   sectionColor,
   sectionCount,
-  isAddBarOpen,
-  onToggleAddBar,
   onRefreshScope,
   isBusy,
   hasAccountsInScope,
@@ -137,36 +131,18 @@ export function DashboardHeader({
           </a>
         </nav>
 
-        {activeRoute === 'dashboard' && (
-          <>
-            <button
-              type="button"
-              className="obsidian-header-add-btn"
-              aria-expanded={isAddBarOpen}
-              onClick={onToggleAddBar}
-            >
-              {isAddBarOpen ? (
-                <X size={13} aria-hidden="true" />
-              ) : (
-                <Plus size={13} aria-hidden="true" />
-              )}
-              <span>{isAddBarOpen ? 'Сховати' : 'Додати сторінку'}</span>
-            </button>
-
-            {hasAccountsInScope && (
-              <Button
-                variant="subtle"
-                color="gray"
-                size="xs"
-                style={{ flexShrink: 0 }}
-                leftSection={<RefreshCw size={14} />}
-                onClick={onRefreshScope}
-                loading={isBusy}
-              >
-                Оновити все
-              </Button>
-            )}
-          </>
+        {activeRoute === 'dashboard' && hasAccountsInScope && (
+          <Button
+            variant="subtle"
+            color="gray"
+            size="xs"
+            style={{ flexShrink: 0 }}
+            leftSection={<RefreshCw size={14} />}
+            onClick={onRefreshScope}
+            loading={isBusy}
+          >
+            Оновити все
+          </Button>
         )}
 
         <Tooltip
