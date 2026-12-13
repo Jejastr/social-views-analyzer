@@ -248,6 +248,16 @@ export interface VideoAiReviewResult {
   suggestedTags: string[];
 }
 
+export interface ViralPlaybookResult {
+  formulaSummary: string;
+  editingChecklist: string[];
+  viralQuestions: Array<{ question: string; why: string }>;
+  titleTemplates: Array<{ template: string; example: string }>;
+  subtitleTips: string[];
+  improvements: Array<{ area: string; action: string }>;
+  analyzedHitsCount?: number;
+}
+
 export interface StoredAiAnalysis<T> {
   cacheKey: string;
   kind: 'scope' | 'video';

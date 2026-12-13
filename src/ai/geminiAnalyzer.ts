@@ -13,6 +13,7 @@ import {
   type ReviewedVideoDigest,
   type ScopeAiSummaryResult,
   type VideoAiReviewResult,
+  type ViralPlaybookResult,
 } from '../core/types.js';
 
 export class GeminiAnalyzerError extends Error {
@@ -223,6 +224,62 @@ const VIDEO_REVIEW_SCHEMA = {
     'weakSpot',
     'howToRepeat',
     'suggestedTags',
+  ],
+} as const;
+
+const VIRAL_PLAYBOOK_SCHEMA = {
+  type: 'object',
+  properties: {
+    formulaSummary: { type: 'string' },
+    editingChecklist: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+    viralQuestions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          question: { type: 'string' },
+          why: { type: 'string' },
+        },
+        required: ['question', 'why'],
+      },
+    },
+    titleTemplates: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          template: { type: 'string' },
+          example: { type: 'string' },
+        },
+        required: ['template', 'example'],
+      },
+    },
+    subtitleTips: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+    improvements: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          area: { type: 'string' },
+          action: { type: 'string' },
+        },
+        required: ['area', 'action'],
+      },
+    },
+  },
+  required: [
+    'formulaSummary',
+    'editingChecklist',
+    'viralQuestions',
+    'titleTemplates',
+    'subtitleTips',
+    'improvements',
   ],
 } as const;
 
@@ -632,4 +689,114 @@ export async function analyzeVideoWithGemini(params: {
 
 export function isSupportedGeminiModel(model: unknown): model is GeminiModelId {
   return typeof model === 'string' && (GEMINI_MODELS as readonly string[]).includes(model);
+}
+
+function validateViralPlaybook(raw: unknown): ViralPlaybookResult {
+  if (!isRecord(raw) || typeof raw.formulaSummary !== 'string') {
+    throw new Error('Некоректний формат формули хітів.');
+  }
+
+  const normalizeStrings = (list: unknown, maxCount: number): string[] =>
+    Array.isArray(list)
+      ? list
+          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          .map((item) => item.trim())
+          .slice(0, maxCount)
+      : [];
+
+  const normalizePairs = <K1 extends string, K2 extends string>(
+    list: unknown,
+    k1: K1,
+    k2: K2,
+    maxCount: number,
+  ): Array<Record<K1 | K2, string>> => {
+    if (!Array.isArray(list)) {
+      return [];
+    }
+    const out: Array<Record<K1 | K2, string>> = [];
+    for (const entry of list.slice(0, maxCount)) {
+      if (isRecord(entry) && typeof entry[k1] === 'string' && typeof entry[k2] === 'string') {
+        out.push({
+          [k1]: entry[k1].trim(),
+          [k2]: entry[k2].trim(),
+        } as Record<K1 | K2, string>);
+      }
+    }
+    return out;
+  };
+
+  return {
+    formulaSummary: raw.formulaSummary.trim(),
+    editingChecklist: normalizeStrings(raw.editingChecklist, 6),
+    viralQuestions: normalizePairs(raw.viralQuestions, 'question', 'why', 6),
+    titleTemplates: normalizePairs(raw.titleTemplates, 'template', 'example', 5),
+    subtitleTips: normalizeStrings(raw.subtitleTips, 5),
+    improvements: normalizePairs(raw.improvements, 'area', 'action', 5),
+  };
+}
+
+export async function analyzeViralPlaybookWithGemini(params: {
+  apiKey: string;
+  preferredModel: GeminiModelId;
+  scopeTitle: string;
+  viralVideos: readonly ReviewedVideoDigest[];
+  report: ContentAnalyzerResponse;
+}): Promise<ModelExecutionResult<ViralPlaybookResult>> {
+  const { apiKey, preferredModel, scopeTitle, viralVideos, report } = params;
+  const ai = new GoogleGenAI({ apiKey });
+
+  const hitsContext = viralVideos.map((entry) => ({
+    label: entry.title ?? '(без назви)',
+    platform: entry.platform,
+    account: entry.accountName,
+    views: entry.views,
+    outlierScore: entry.outlierScore,
+    coreTopic: entry.review.coreTopic ?? null,
+    hookFirst3Sec: entry.review.hookFirst3Sec,
+    baitTrigger: entry.review.baitTrigger,
+    retentionNotes: entry.review.retentionNotes,
+    weakSpot: entry.review.weakSpot,
+    howToRepeat: entry.review.howToRepeat,
+  }));
+
+  const payloadContext = JSON.stringify({
+    scopeTitle,
+    summary: {
+      totalVideos: report.summary.totalVideos,
+      hitCount: report.summary.hitCount,
+      medianViews: report.summary.medianViews,
+    },
+    reviewedViralHits: hitsContext,
+  });
+
+  const systemInstruction =
+    'Ти — практичний продюсер і режисер вірусних коротких відео (TikTok, YouTube Shorts, Reels). Спілкуйся простою, живою українською мовою без води, канцеляриту й емодзі. Опирайся ВИКЛЮЧНО на реальні переглянуті хіти автора та їхній зміст, звук і подачу. Поверни JSON строго за схемою.';
+
+  const userPrompt =
+    `Збери практичний рецепт успіху («Формула хітів») для вибірки "${scopeTitle}" на основі Топ-${String(viralVideos.length)} переглянутих вірусних відео:\n` +
+    `1) formulaSummary: 2 короткі речення (до 240 символів) — спільна формула, завдяки якій саме ці ролики автора залетіли.\n` +
+    `2) editingChecklist: 4–5 конкретних пунктів перевірки перед публікацією нового відео (до 130 символів кожен).\n` +
+    `3) viralQuestions: 5 готових питань або перших фраз для старту відео (question — готова фраза до 100 символів; why — чому чіпляє глядача до 120 символів).\n` +
+    `4) titleTemplates: 4 короткі шаблони плашок/заголовків на перші кадри або підпис (template — шаблон з пробілом/підстановкою до 80 символів; example — приклад під нішу автора до 110 символів).\n` +
+    `5) subtitleTips: 3–4 конкретні поради по субтитрах і написах у кадрі (які слова виділяти, колір/акцент, ритм зміни рядків у перші 2 секунди — до 140 символів кожна).\n` +
+    `6) improvements: 3–4 конкретні речі, що посилити прямо зараз у зйомці чи монтажі (area — коротка зона до 45 символів; action — конкретна дія до 140 символів).\n\nДані:\n${payloadContext}`;
+
+  return executeWithModelFallback(preferredModel, async (model) => {
+    const interaction = await ai.interactions.create({
+      model,
+      system_instruction: systemInstruction,
+      input: userPrompt,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: VIRAL_PLAYBOOK_SCHEMA,
+      },
+    });
+    const parsed = parseJsonResponse(interaction.output_text);
+    const validated = validateViralPlaybook(parsed);
+    return {
+      ...validated,
+      analyzedHitsCount: viralVideos.length,
+    };
+  });
 }

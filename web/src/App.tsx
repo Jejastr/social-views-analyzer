@@ -23,6 +23,8 @@ import {
   Plus,
 } from 'lucide-react';
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -51,7 +53,6 @@ import {
 import { AccountCard, type CardFallbackNotice } from './components/AccountCard';
 import { AccountFormDialog } from './components/AccountFormDialog';
 import { AccountsTableView } from './components/AccountsTableView';
-import { ContentAnalyzerView } from './components/ContentAnalyzerView';
 import {
   DashboardHeader,
   type AppRoute,
@@ -64,18 +65,38 @@ import {
   type ActiveFolderFilter,
 } from './components/FolderSidebar';
 import { GlobalStatsBar } from './components/GlobalStatsBar';
-import { HistoryDialog } from './components/HistoryDialog';
-import { MergeProjectModal } from './components/MergeProjectModal';
-import {
-  MetaSettingsModal,
-  type SettingsModalTab,
-} from './components/MetaSettingsModal';
+import type { SettingsModalTab } from './components/MetaSettingsModal';
 import { ProjectGroupCard } from './components/ProjectGroupCard';
-import { ReelsBookmarkletModal } from './components/ReelsBookmarkletModal';
 import {
   ScopeFilterBar,
   type PlatformCountChip,
 } from './components/ScopeFilterBar';
+
+const ContentAnalyzerView = lazy(() =>
+  import('./components/ContentAnalyzerView').then((m) => ({
+    default: m.ContentAnalyzerView,
+  })),
+);
+const HistoryDialog = lazy(() =>
+  import('./components/HistoryDialog').then((m) => ({
+    default: m.HistoryDialog,
+  })),
+);
+const MergeProjectModal = lazy(() =>
+  import('./components/MergeProjectModal').then((m) => ({
+    default: m.MergeProjectModal,
+  })),
+);
+const ReelsBookmarkletModal = lazy(() =>
+  import('./components/ReelsBookmarkletModal').then((m) => ({
+    default: m.ReelsBookmarkletModal,
+  })),
+);
+const MetaSettingsModal = lazy(() =>
+  import('./components/MetaSettingsModal').then((m) => ({
+    default: m.MetaSettingsModal,
+  })),
+);
 import type {
   Account,
   DashboardSummary,
@@ -1296,25 +1317,36 @@ export function App() {
 
       <AppShell.Main>
         {activeRoute === 'analyzer' ? (
-          <ContentAnalyzerView
-            activeFilter={activeFilter}
-            activeFolderColor={activeFolderObj?.color}
-            hasFolders={foldersList.length > 0}
-            onResetFolderFilter={() => setActiveFilter({ kind: 'all' })}
-            sectionTitle={sectionTitle}
-            folderScopedAccounts={folderScopedAccounts}
-            datePreset={dashboardDatePreset}
-            fromDate={dashboardFromDate}
-            toDate={dashboardToDate}
-            onChangeDatePreset={setDashboardDatePreset}
-            onChangeFromDate={setDashboardFromDate}
-            onChangeToDate={setDashboardToDate}
-            onOpenSettings={() => {
-              setSettingsInitialTab('ai');
-              setIsMetaSettingsOpen(true);
-            }}
-            refreshTrigger={drawerRefreshTrigger}
-          />
+          <Suspense
+            fallback={
+              <Group justify="center" py="xl" gap="xs">
+                <Loader size="xs" />
+                <Text size="sm" c="dimmed">
+                  Відкриваємо аналізатор…
+                </Text>
+              </Group>
+            }
+          >
+            <ContentAnalyzerView
+              activeFilter={activeFilter}
+              activeFolderColor={activeFolderObj?.color}
+              hasFolders={foldersList.length > 0}
+              onResetFolderFilter={() => setActiveFilter({ kind: 'all' })}
+              sectionTitle={sectionTitle}
+              folderScopedAccounts={folderScopedAccounts}
+              datePreset={dashboardDatePreset}
+              fromDate={dashboardFromDate}
+              toDate={dashboardToDate}
+              onChangeDatePreset={setDashboardDatePreset}
+              onChangeFromDate={setDashboardFromDate}
+              onChangeToDate={setDashboardToDate}
+              onOpenSettings={() => {
+                setSettingsInitialTab('ai');
+                setIsMetaSettingsOpen(true);
+              }}
+              refreshTrigger={drawerRefreshTrigger}
+            />
+          </Suspense>
         ) : (
         <Stack gap={14} maw={1080} mx="auto">
           {/* Collapsible Obsidian Arc Capsule URL Bar (Progressive Disclosure) */}
@@ -1740,46 +1772,56 @@ export function App() {
         onSubmit={handleFallbackSubmit}
       />
 
-      <HistoryDialog
-        isOpen={detailsAccount !== null}
-        account={detailsAccount}
-        isScanning={detailsAccount !== null && scanningIds.has(detailsAccount.id)}
-        refreshTrigger={drawerRefreshTrigger}
-        initialDateFilter={dashboardDateFilter}
-        onAutoScan={(acc) => void handleAutoScan(acc)}
-        onSnapshotDeleted={() => void loadDashboard()}
-        onClose={() => setDetailsAccount(null)}
-      />
+      <Suspense fallback={null}>
+        {detailsAccount !== null && (
+          <HistoryDialog
+            isOpen
+            account={detailsAccount}
+            isScanning={scanningIds.has(detailsAccount.id)}
+            refreshTrigger={drawerRefreshTrigger}
+            initialDateFilter={dashboardDateFilter}
+            onAutoScan={(acc) => void handleAutoScan(acc)}
+            onSnapshotDeleted={() => void loadDashboard()}
+            onClose={() => setDetailsAccount(null)}
+          />
+        )}
 
-      <MergeProjectModal
-        opened={isMergeModalOpen}
-        accounts={summary.accounts}
-        folders={foldersList}
-        existingProjects={existingProjects}
-        onClose={() => setIsMergeModalOpen(false)}
-        onApplyMerge={handleApplyMerge}
-      />
+        {isMergeModalOpen && (
+          <MergeProjectModal
+            opened
+            accounts={summary.accounts}
+            folders={foldersList}
+            existingProjects={existingProjects}
+            onClose={() => setIsMergeModalOpen(false)}
+            onApplyMerge={handleApplyMerge}
+          />
+        )}
 
-      <ReelsBookmarkletModal
-        opened={isBookmarkletModalOpen}
-        onClose={() => setIsBookmarkletModalOpen(false)}
-      />
+        {isBookmarkletModalOpen && (
+          <ReelsBookmarkletModal
+            opened
+            onClose={() => setIsBookmarkletModalOpen(false)}
+          />
+        )}
 
-      <MetaSettingsModal
-        opened={isMetaSettingsOpen}
-        initialTab={settingsInitialTab}
-        onClose={() => setIsMetaSettingsOpen(false)}
-        onSaved={(msg) => {
-          setStatusMessage(msg);
-          setDrawerRefreshTrigger((n) => n + 1);
-        }}
-        onBackupRestored={(msg) => {
-          setActiveFilter({ kind: 'all' });
-          setStatusMessage(msg);
-          setDrawerRefreshTrigger((n) => n + 1);
-          void loadDashboard();
-        }}
-      />
+        {isMetaSettingsOpen && (
+          <MetaSettingsModal
+            opened
+            initialTab={settingsInitialTab}
+            onClose={() => setIsMetaSettingsOpen(false)}
+            onSaved={(msg) => {
+              setStatusMessage(msg);
+              setDrawerRefreshTrigger((n) => n + 1);
+            }}
+            onBackupRestored={(msg) => {
+              setActiveFilter({ kind: 'all' });
+              setStatusMessage(msg);
+              setDrawerRefreshTrigger((n) => n + 1);
+              void loadDashboard();
+            }}
+          />
+        )}
+      </Suspense>
 
       {/* 1-click destination choice when imported Reels profile URL isn't in DB yet */}
       <Modal
