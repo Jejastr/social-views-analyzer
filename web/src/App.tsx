@@ -65,7 +65,10 @@ import {
 import { GlobalStatsBar } from './components/GlobalStatsBar';
 import { HistoryDialog } from './components/HistoryDialog';
 import { MergeProjectModal } from './components/MergeProjectModal';
-import { MetaSettingsModal } from './components/MetaSettingsModal';
+import {
+  MetaSettingsModal,
+  type SettingsModalTab,
+} from './components/MetaSettingsModal';
 import { ProjectGroupCard } from './components/ProjectGroupCard';
 import { ReelsBookmarkletModal } from './components/ReelsBookmarkletModal';
 import {
@@ -225,6 +228,8 @@ export function App() {
   const [isMergeModalOpen, setIsMergeModalOpen] = useState(false);
   const [isBookmarkletModalOpen, setIsBookmarkletModalOpen] = useState(false);
   const [isMetaSettingsOpen, setIsMetaSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] =
+    useState<SettingsModalTab>('backup');
 
   const [dashboardDatePreset, setDashboardDatePreset] =
     useState<VideoDatePreset>('all');
@@ -1201,7 +1206,10 @@ export function App() {
           }}
           onDeleteFolder={(folder) => setDeletingFolder(folder)}
           onOpenBookmarkletModal={() => setIsBookmarkletModalOpen(true)}
-          onOpenMetaSettings={() => setIsMetaSettingsOpen(true)}
+          onOpenMetaSettings={() => {
+            setSettingsInitialTab('backup');
+            setIsMetaSettingsOpen(true);
+          }}
           collapsed={effectiveSidebarCollapsed}
           width={effectiveSidebarWidth}
           isResizing={isResizingSidebar}
@@ -1224,7 +1232,10 @@ export function App() {
             onChangeDatePreset={setDashboardDatePreset}
             onChangeFromDate={setDashboardFromDate}
             onChangeToDate={setDashboardToDate}
-            onOpenSettings={() => setIsMetaSettingsOpen(true)}
+            onOpenSettings={() => {
+              setSettingsInitialTab('ai');
+              setIsMetaSettingsOpen(true);
+            }}
             refreshTrigger={drawerRefreshTrigger}
           />
         ) : (
@@ -1668,6 +1679,7 @@ export function App() {
 
       <MetaSettingsModal
         opened={isMetaSettingsOpen}
+        initialTab={settingsInitialTab}
         onClose={() => setIsMetaSettingsOpen(false)}
         onSaved={(msg) => {
           setStatusMessage(msg);

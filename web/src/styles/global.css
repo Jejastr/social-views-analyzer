@@ -1271,3 +1271,32 @@ body {
   color: #fbbf24;
   border: 1px solid rgba(251, 191, 36, 0.25);
 }
+
+/* v1.9.1 Monotask Strip & Focused AI Items */
+.obsidian-analyzer-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background-color: var(--obsidian-card);
+  border: 1px solid var(--obsidian-border);
+}
+
+.obsidian-analyzer-strip-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.obsidian-ai-idea-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--obsidian-border);
+  background-color: var(--obsidian-subtle);
+}
